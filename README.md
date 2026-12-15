@@ -3,7 +3,7 @@ Stuart Rankin\
 December 2026
 
 ## Summary
-Port of BoardTestG from Godot implementation to Swift/Metal implementation. This restricts the platforms for Match3-Metal to macOS and iOS (and iPadOS) but allows for more specific platform integration (eg, better use of existing functionality rather than on a more general-purpose model).
+Port of [BoardTestG](https://github.com/sjrankin/BoardTestG) from Godot implementation to Swift/Metal implementation. This restricts the platforms for Match3-Metal to macOS and iOS (and iPadOS) but allows for more specific platform integration (eg, better use of existing functionality rather than on a more general-purpose model).
 
 Claude was used to port BoardTestG to Swift/Metal. The initial test of Match3-Metal is intended to be a visual and functional clone of BoardTestG. There are some minor differences but they are mostly unnoticeable.
 

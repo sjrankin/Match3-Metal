@@ -1,0 +1,260 @@
+import simd
+
+/// The layout matches `MeshVertex` in `Shaders.metal`.
+struct MeshVertex {
+    var Position: SIMD4<Float>
+    var Normal: SIMD4<Float>
+}
+
+/// An indexed triangle mesh being put together. Triangles are wound counter-clockwise as seen from the side their normals point to.
+struct MeshBuilder {
+    private(set) var Vertices: [MeshVertex] = []
+    private(set) var Indices: [UInt32] = []
+
+    mutating func AddVertex(_ Position: SIMD3<Float>, _ Normal: SIMD3<Float>) -> UInt32 {
+        Vertices.append(MeshVertex(Position: SIMD4(Position, 1), Normal: SIMD4(Normal, 0)))
+        return UInt32(Vertices.count - 1)
+    }
+
+    /// Adds a triangle of vertices already added, turning it to face the way its normals do.
+    mutating func AddTriangle(_ A: UInt32, _ B: UInt32, _ C: UInt32) {
+        let Corners = [A, B, C].map { Vertices[Int($0)] }
+        let P = Corners.map { SIMD3($0.Position.x, $0.Position.y, $0.Position.z) }
+        let Facing = simd_cross(P[1] - P[0], P[2] - P[0])
+        let Normal = Corners.reduce(SIMD3<Float>.zero) { $0 + SIMD3($1.Normal.x, $1.Normal.y, $1.Normal.z) }
+        Indices.append(contentsOf: simd_dot(Facing, Normal) >= 0 ? [A, B, C] : [A, C, B])
+    }
+
+    mutating func AddQuad(_ A: UInt32, _ B: UInt32, _ C: UInt32, _ D: UInt32) {
+        AddTriangle(A, B, C)
+        AddTriangle(A, C, D)
+    }
+
+    // MARK: Boxes and cylinders
+
+    /// A box with the given opposite corners and flat faces, leaving out the faces in `Skip` (bits: +X 1, -X 2, +Y 4, -Y 8,
+    /// +Z 16, -Z 32).
+    mutating func AddBox(Low: SIMD3<Float>, High: SIMD3<Float>, Skip: Int = 0) {
+        let Center = (Low + High) / 2
+        let Half = (High - Low) / 2
+        let Faces: [(Normal: SIMD3<Float>, U: SIMD3<Float>, V: SIMD3<Float>)] = [
+            ([1, 0, 0], [0, 1, 0], [0, 0, 1]), ([-1, 0, 0], [0, 1, 0], [0, 0, -1]),
+            ([0, 1, 0], [0, 0, 1], [1, 0, 0]), ([0, -1, 0], [1, 0, 0], [0, 0, 1]),
+            ([0, 0, 1], [0, 1, 0], [-1, 0, 0]), ([0, 0, -1], [0, 1, 0], [1, 0, 0]),
+        ]
+        for (Index, Face) in Faces.enumerated() where Skip & (1 << Index) == 0 {
+            let Corners: [UInt32] = [(-1, -1), (1, -1), (1, 1), (-1, 1)].map { Corner in
+                let Spot = Center + (Face.Normal + Face.U * Float(Corner.0) + Face.V * Float(Corner.1)) * Half
+                return AddVertex(Spot, Face.Normal)
+            }
+            AddQuad(Corners[0], Corners[1], Corners[2], Corners[3])
+        }
+    }
+
+    /// A cylinder (or, with a smaller `TopRadius`, a cone) standing on the y axis, with smooth sides and flat caps.
+    mutating func AddCylinder(Radius: Float, TopRadius: Float? = nil, YLow: Float, YHigh: Float, CapUp: Bool = true,
+                              CapDown: Bool = true, Segments: Int = 48) {
+        let Top = TopRadius ?? Radius
+        let Slope = (Radius - Top) / (YHigh - YLow)
+        for Index in 0..<Segments {
+            let A = 2 * Float.pi * Float(Index) / Float(Segments)
+            let B = 2 * Float.pi * Float(Index + 1) / Float(Segments)
+            let DirA = SIMD3<Float>(cos(A), 0, sin(A))
+            let DirB = SIMD3<Float>(cos(B), 0, sin(B))
+            let NormalA = simd_normalize(DirA + [0, Slope, 0])
+            let NormalB = simd_normalize(DirB + [0, Slope, 0])
+            let P0 = AddVertex(DirA * Radius + [0, YLow, 0], NormalA)
+            let P1 = AddVertex(DirB * Radius + [0, YLow, 0], NormalB)
+            let P2 = AddVertex(DirB * Top + [0, YHigh, 0], NormalB)
+            let P3 = AddVertex(DirA * Top + [0, YHigh, 0], NormalA)
+            AddTriangle(P0, P1, P2)
+            if Top > 0 {
+                AddTriangle(P0, P2, P3)
+                if CapUp {
+                    let Up = SIMD3<Float>(0, 1, 0)
+                    AddTriangle(AddVertex([0, YHigh, 0], Up), AddVertex(DirA * Top + [0, YHigh, 0], Up),
+                                AddVertex(DirB * Top + [0, YHigh, 0], Up))
+                }
+            }
+            if CapDown {
+                let Down = SIMD3<Float>(0, -1, 0)
+                AddTriangle(AddVertex([0, YLow, 0], Down), AddVertex(DirA * Radius + [0, YLow, 0], Down),
+                            AddVertex(DirB * Radius + [0, YLow, 0], Down))
+            }
+        }
+    }
+
+    mutating func AddSphere(Radius: Float, Segments: Int = 32, Rings: Int = 16) {
+        let First = UInt32(Vertices.count)
+        for Ring in 0...Rings {
+            let Down = Float.pi * Float(Ring) / Float(Rings)
+            for Segment in 0...Segments {
+                let Round = 2 * Float.pi * Float(Segment) / Float(Segments)
+                let Normal = SIMD3<Float>(sin(Down) * sin(Round), cos(Down), sin(Down) * cos(Round))
+                _ = AddVertex(Normal * Radius, Normal)
+            }
+        }
+        let Row = UInt32(Segments + 1)
+        for Ring in 0..<UInt32(Rings) {
+            for Segment in 0..<UInt32(Segments) {
+                let A = First + Ring * Row + Segment
+                if Ring > 0 { AddTriangle(A, A + Row, A + 1) }
+                if Ring < UInt32(Rings) - 1 { AddTriangle(A + 1, A + Row, A + Row + 1) }
+            }
+        }
+    }
+
+    /// A cube `Size` wide whose edges and corners have radius `Radius`: every point of a grid on each face of the plain cube is
+    /// pulled to the smaller inner box and pushed back out by the radius.
+    mutating func AddRoundedBox(Size: Float, Radius: Float, Steps: Int = 6) {
+        let Half = Size / 2
+        let Inner = Half - Radius
+        var Lines: [Float] = []
+        for Index in 0...Steps {
+            Lines.append(-Half + Radius * Float(Index) / Float(Steps))
+        }
+        for Index in 0...Steps {
+            Lines.append(Inner + Radius * Float(Index) / Float(Steps))
+        }
+        let Faces: [(Normal: SIMD3<Float>, U: SIMD3<Float>, V: SIMD3<Float>)] = [
+            ([1, 0, 0], [0, 0, 1], [0, 1, 0]), ([-1, 0, 0], [0, 1, 0], [0, 0, 1]),
+            ([0, 1, 0], [1, 0, 0], [0, 0, 1]), ([0, -1, 0], [0, 0, 1], [1, 0, 0]),
+            ([0, 0, 1], [0, 1, 0], [1, 0, 0]), ([0, 0, -1], [1, 0, 0], [0, 1, 0]),
+        ]
+        for Face in Faces {
+            let First = UInt32(Vertices.count)
+            for Row in Lines {
+                for Column in Lines {
+                    let Spot = Face.Normal * Half + Face.U * Column + Face.V * Row
+                    let Core = simd_clamp(Spot, SIMD3(repeating: -Inner), SIMD3(repeating: Inner))
+                    let Away = simd_normalize(Spot - Core)
+                    _ = AddVertex(Core + Away * Radius, Away)
+                }
+            }
+            let Across = UInt32(Lines.count)
+            for Row in 0..<(Across - 1) {
+                for Column in 0..<(Across - 1) {
+                    let A = First + Row * Across + Column
+                    AddQuad(A, A + 1, A + Across + 1, A + Across)
+                }
+            }
+        }
+    }
+
+    /// A flat polygon facing +z, seen from both sides.
+    mutating func AddFlatShard(_ Corners: [SIMD2<Float>]) {
+        for Side: Float in [1, -1] {
+            let Added = Corners.map { AddVertex([$0.x, $0.y, 0], [0, 0, Side]) }
+            for Index in 1..<(Added.count - 1) {
+                AddTriangle(Added[0], Added[Index], Added[Index + 1])
+            }
+        }
+    }
+}
+
+extension MeshBuilder {
+    private static let BlockSize = Looks.BlockSize
+    private static let RoundedRadius: Float = 0.25
+    /// Half the thickness of a wireframe bar.
+    private static let WireRadius: Float = 0.02
+    /// How much thicker than the wire its black edge is, on each side.
+    private static let WireEdge: Float = 0.01
+
+    /// The mesh a key stands for.
+    init(_ Key: MeshKey) {
+        self.init()
+        let Size = Self.BlockSize
+        let Half = Size / 2
+        switch Key {
+        case .Cube:
+            AddBox(Low: .init(repeating: -Half), High: .init(repeating: Half))
+        case .Sphere:
+            AddSphere(Radius: Half)
+        case .Cone:
+            AddCylinder(Radius: Half, TopRadius: 0, YLow: -Half, YHigh: Half)
+        case .Cylinder:
+            AddCylinder(Radius: Half, YLow: -Half, YHigh: Half)
+        case .RoundedCube:
+            AddRoundedBox(Size: Size, Radius: Size * Self.RoundedRadius)
+        case .Wireframe(let Shell):
+            AddWireframe(Shell: Shell)
+        case .JoinedCube(let Mask, let Shell):
+            AddJoinedCube(Mask: Mask, Shell: Shell)
+        case .JoinedCylinder(let Mask, let Shell):
+            AddJoinedCylinder(Mask: Mask, Shell: Shell)
+        case .Rod:
+            AddCylinder(Radius: 0.5, YLow: -0.5, YHigh: 0.5)
+        case .ShardSquare:
+            AddFlatShard([[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]])
+        case .ShardTriangle:
+            AddFlatShard([[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5]])
+        case .Floor:
+            let Reach: Float = 40
+            let Up = SIMD3<Float>(0, 1, 0)
+            AddQuad(AddVertex([-Reach, 0, -Reach], Up), AddVertex([Reach, 0, -Reach], Up),
+                    AddVertex([Reach, 0, Reach], Up), AddVertex([-Reach, 0, Reach], Up))
+        case .Quad:
+            AddFlatShard([[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]])
+        }
+    }
+
+    /// Twelve bars along the edges of a piece-sized cube. The edge shell has thicker bars, a little longer.
+    private mutating func AddWireframe(Shell: Bool) {
+        let Grow = Shell ? Self.WireEdge : 0
+        let Half = Self.BlockSize / 2 + Grow
+        let Bar = Self.WireRadius + Grow
+        for Axis in 0..<3 {
+            for Sign in 0..<4 {
+                // The two coordinates across the bar sit at the cube's edge; the bar runs the whole length of the axis.
+                var Low = SIMD3<Float>(repeating: -Half)
+                var High = SIMD3<Float>(repeating: Half)
+                let Across = [0, 1, 2].filter { $0 != Axis }
+                for (Turn, Direction) in Across.enumerated() {
+                    if Sign & (1 << Turn) == 0 {
+                        High[Direction] = -Half + 2 * Bar
+                    } else {
+                        Low[Direction] = Half - 2 * Bar
+                    }
+                }
+                AddBox(Low: Low, High: High)
+            }
+        }
+    }
+
+    /// A box as big as a piece, reaching out to the cell's edge on every joined side. The edge shell is a little bigger on every
+    /// side but the joined ones, which it leaves open.
+    private mutating func AddJoinedCube(Mask: Int, Shell: Bool) {
+        let Grow = Shell ? Self.BlockSize * (Looks.OutlineScale - 1) / 2 : 0
+        let Half = Self.BlockSize / 2 + Grow
+        let Reach = Looks.Pitch / 2
+        let High = SIMD3<Float>(Mask & 1 != 0 ? Reach : Half, Mask & 4 != 0 ? Reach : Half, Mask & 16 != 0 ? Reach : Half)
+        let Low = -SIMD3<Float>(Mask & 2 != 0 ? Reach : Half, Mask & 8 != 0 ? Reach : Half, Mask & 32 != 0 ? Reach : Half)
+        AddBox(Low: Low, High: High, Skip: Shell ? Mask : 0)
+    }
+
+    /// A drum standing on its end, grown up or down to the cell's edge toward a joined neighbor (its cap left off there), with a
+    /// flat wing out to the cell's edge toward a joined neighbor beside it.
+    private mutating func AddJoinedCylinder(Mask: Int, Shell: Bool) {
+        let Grow = Shell ? Self.BlockSize * (Looks.OutlineScale - 1) / 2 : 0
+        let Radius = Self.BlockSize / 2 + Grow
+        let Reach = Looks.Pitch / 2
+        let Up = Mask & 4 != 0 ? Reach : Radius
+        let Down = Mask & 8 != 0 ? Reach : Radius
+        AddCylinder(Radius: Radius, YLow: -Down, YHigh: Up, CapUp: Mask & 4 == 0, CapDown: Mask & 8 == 0)
+        let Ends = Mask & (4 | 8)
+        let SideSkip = Shell ? 1 | 2 | Ends : 0
+        let DepthSkip = Shell ? 16 | 32 | Ends : 0
+        if Mask & 1 != 0 {
+            AddBox(Low: [0, -Down, -Radius], High: [Reach, Up, Radius], Skip: SideSkip)
+        }
+        if Mask & 2 != 0 {
+            AddBox(Low: [-Reach, -Down, -Radius], High: [0, Up, Radius], Skip: SideSkip)
+        }
+        if Mask & 16 != 0 {
+            AddBox(Low: [-Radius, -Down, 0], High: [Radius, Up, Reach], Skip: DepthSkip)
+        }
+        if Mask & 32 != 0 {
+            AddBox(Low: [-Radius, -Down, -Reach], High: [Radius, Up, 0], Skip: DepthSkip)
+        }
+    }
+}

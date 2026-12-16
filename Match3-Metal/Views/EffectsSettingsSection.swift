@@ -1,8 +1,18 @@
+//
+//  EffectsSettingsSection.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import SwiftUI
 
 struct EffectsSettingsSection: View {
+    /// The game being set up.
     let Controller: GameController
 
+    /// The removal, game over and lightning settings.
     var body: some View {
         @Bindable var Controller = Controller
         Section("Effects") {

@@ -1,10 +1,20 @@
+//
+//  DifficultyOverlayView.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import SwiftUI
 
 /// The screen shown while the difficulty test runs: the level and trial, a progress bar and a line for every level finished. It
 /// covers the window, so nothing under it can be tapped. The button cancels the test, then closes it.
 struct DifficultyOverlayView: View {
+    /// The game running the test.
     let Controller: GameController
 
+    /// The test's progress and results.
     var body: some View {
         ZStack {
             Color.black.opacity(0.78)

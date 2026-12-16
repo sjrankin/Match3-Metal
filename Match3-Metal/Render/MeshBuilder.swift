@@ -1,22 +1,44 @@
+//
+//  MeshBuilder.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import simd
 
 /// The layout matches `MeshVertex` in `Shaders.metal`.
 struct MeshVertex {
+    /// The vertex position.
     var Position: SIMD4<Float>
+    /// The surface normal.
     var Normal: SIMD4<Float>
 }
 
 /// An indexed triangle mesh being put together. Triangles are wound counter-clockwise as seen from the side their normals point to.
 struct MeshBuilder {
+    /// The vertices built so far.
     private(set) var Vertices: [MeshVertex] = []
+    /// Three indices for each triangle.
     private(set) var Indices: [UInt32] = []
 
+    /// Adds a vertex and returns its index.
+    ///
+    /// - Parameters:
+    ///   - Position: The vertex position.
+    ///   - Normal: The surface normal.
     mutating func AddVertex(_ Position: SIMD3<Float>, _ Normal: SIMD3<Float>) -> UInt32 {
         Vertices.append(MeshVertex(Position: SIMD4(Position, 1), Normal: SIMD4(Normal, 0)))
         return UInt32(Vertices.count - 1)
     }
 
     /// Adds a triangle of vertices already added, turning it to face the way its normals do.
+    ///
+    /// - Parameters:
+    ///   - A: The first corner's index.
+    ///   - B: The second corner's index.
+    ///   - C: The third corner's index.
     mutating func AddTriangle(_ A: UInt32, _ B: UInt32, _ C: UInt32) {
         let Corners = [A, B, C].map { Vertices[Int($0)] }
         let P = Corners.map { SIMD3($0.Position.x, $0.Position.y, $0.Position.z) }
@@ -25,6 +47,13 @@ struct MeshBuilder {
         Indices.append(contentsOf: simd_dot(Facing, Normal) >= 0 ? [A, B, C] : [A, C, B])
     }
 
+    /// Adds a four-cornered face as two triangles.
+    ///
+    /// - Parameters:
+    ///   - A: The first corner's index.
+    ///   - B: The second corner's index.
+    ///   - C: The third corner's index.
+    ///   - D: The fourth corner's index.
     mutating func AddQuad(_ A: UInt32, _ B: UInt32, _ C: UInt32, _ D: UInt32) {
         AddTriangle(A, B, C)
         AddTriangle(A, C, D)
@@ -34,6 +63,11 @@ struct MeshBuilder {
 
     /// A box with the given opposite corners and flat faces, leaving out the faces in `Skip` (bits: +X 1, -X 2, +Y 4, -Y 8,
     /// +Z 16, -Z 32).
+    ///
+    /// - Parameters:
+    ///   - Low: The corner with the smallest coordinates.
+    ///   - High: The corner with the largest coordinates.
+    ///   - Skip: Which faces to leave out, one bit each.
     mutating func AddBox(Low: SIMD3<Float>, High: SIMD3<Float>, Skip: Int = 0) {
         let Center = (Low + High) / 2
         let Half = (High - Low) / 2
@@ -52,6 +86,15 @@ struct MeshBuilder {
     }
 
     /// A cylinder (or, with a smaller `TopRadius`, a cone) standing on the y axis, with smooth sides and flat caps.
+    ///
+    /// - Parameters:
+    ///   - Radius: The bottom radius.
+    ///   - TopRadius: The top radius, or nil for the same as the bottom.
+    ///   - YLow: The bottom's height.
+    ///   - YHigh: The top's height.
+    ///   - CapUp: Whether to close the top.
+    ///   - CapDown: Whether to close the bottom.
+    ///   - Segments: How many sides go around.
     mutating func AddCylinder(Radius: Float, TopRadius: Float? = nil, YLow: Float, YHigh: Float, CapUp: Bool = true,
                               CapDown: Bool = true, Segments: Int = 48) {
         let Top = TopRadius ?? Radius
@@ -84,6 +127,12 @@ struct MeshBuilder {
         }
     }
 
+    /// Adds a sphere centered on the origin.
+    ///
+    /// - Parameters:
+    ///   - Radius: The sphere's radius.
+    ///   - Segments: How many slices go around.
+    ///   - Rings: How many bands go from top to bottom.
     mutating func AddSphere(Radius: Float, Segments: Int = 32, Rings: Int = 16) {
         let First = UInt32(Vertices.count)
         for Ring in 0...Rings {
@@ -106,6 +155,11 @@ struct MeshBuilder {
 
     /// A cube `Size` wide whose edges and corners have radius `Radius`: every point of a grid on each face of the plain cube is
     /// pulled to the smaller inner box and pushed back out by the radius.
+    ///
+    /// - Parameters:
+    ///   - Size: The width of the box.
+    ///   - Radius: How round its edges are.
+    ///   - Steps: How finely the round parts are divided.
     mutating func AddRoundedBox(Size: Float, Radius: Float, Steps: Int = 6) {
         let Half = Size / 2
         let Inner = Half - Radius
@@ -142,6 +196,8 @@ struct MeshBuilder {
     }
 
     /// A flat polygon facing +z, seen from both sides.
+    ///
+    /// - Parameter Corners: The corners of the shard's outline.
     mutating func AddFlatShard(_ Corners: [SIMD2<Float>]) {
         for Side: Float in [1, -1] {
             let Added = Corners.map { AddVertex([$0.x, $0.y, 0], [0, 0, Side]) }
@@ -161,6 +217,8 @@ extension MeshBuilder {
     private static let WireEdge: Float = 0.01
 
     /// The mesh a key stands for.
+    ///
+    /// - Parameter Key: The shape to build.
     init(_ Key: MeshKey) {
         self.init()
         let Size = Self.BlockSize
@@ -199,6 +257,8 @@ extension MeshBuilder {
     }
 
     /// Twelve bars along the edges of a piece-sized cube. The edge shell has thicker bars, a little longer.
+    ///
+    /// - Parameter Shell: Whether the outline shell is wanted.
     private mutating func AddWireframe(Shell: Bool) {
         let Grow = Shell ? Self.WireEdge : 0
         let Half = Self.BlockSize / 2 + Grow
@@ -223,6 +283,10 @@ extension MeshBuilder {
 
     /// A box as big as a piece, reaching out to the cell's edge on every joined side. The edge shell is a little bigger on every
     /// side but the joined ones, which it leaves open.
+    ///
+    /// - Parameters:
+    ///   - Mask: Which sides are joined to neighbors, one bit each.
+    ///   - Shell: Whether the outline shell is wanted.
     private mutating func AddJoinedCube(Mask: Int, Shell: Bool) {
         let Grow = Shell ? Self.BlockSize * (Looks.OutlineScale - 1) / 2 : 0
         let Half = Self.BlockSize / 2 + Grow
@@ -234,6 +298,10 @@ extension MeshBuilder {
 
     /// A drum standing on its end, grown up or down to the cell's edge toward a joined neighbor (its cap left off there), with a
     /// flat wing out to the cell's edge toward a joined neighbor beside it.
+    ///
+    /// - Parameters:
+    ///   - Mask: Which sides are joined to neighbors, one bit each.
+    ///   - Shell: Whether the outline shell is wanted.
     private mutating func AddJoinedCylinder(Mask: Int, Shell: Bool) {
         let Grow = Shell ? Self.BlockSize * (Looks.OutlineScale - 1) / 2 : 0
         let Radius = Self.BlockSize / 2 + Grow

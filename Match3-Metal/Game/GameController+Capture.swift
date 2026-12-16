@@ -1,3 +1,11 @@
+//
+//  GameController+Capture.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -30,7 +38,7 @@ extension GameController {
         Script.Frame += 1
         Capture = Script
         let Frame = Script.Frame
-        if Script.Switch && Frame == 200 { SwitchBoardType(To3D: !Is3D) }
+        if Script.Switch && Frame == 200 { SwitchBoardType(To: Is3D ? .Flat : .Cube) }
         if Script.Blast && Frame == 200 { Board.ExplodeAll() }
         if Script.Lightning {
             if Frame == 2 { Attract = false }
@@ -63,6 +71,8 @@ extension GameController {
 
 extension CGImage {
     /// Writes the image as a PNG, saying whether it worked.
+    ///
+    /// - Parameter File: Where to save the picture.
     @discardableResult
     func WritePNG(To File: URL) -> Bool {
         guard let Destination = CGImageDestinationCreateWithURL(File as CFURL, UTType.png.identifier as CFString, 1, nil) else {

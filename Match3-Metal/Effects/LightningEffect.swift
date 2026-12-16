@@ -1,3 +1,11 @@
+//
+//  LightningEffect.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import simd
 
 /// Electric arcs between a set of points: a jagged, crackling network of bolts that re-jitter every frame, with a flash of blue
@@ -29,6 +37,11 @@ final class LightningEffect {
     private var Age: Float = 0
 
     /// Nil for fewer than two points.
+    ///
+    /// - Parameters:
+    ///   - Points: The points the bolts join, in world space.
+    ///   - Tint: The bolts' color.
+    ///   - DepthTest: Whether they hide behind solid things.
     init?(Points: [SIMD3<Float>], Tint: SIMD3<Float>, DepthTest: Bool = false) {
         guard Points.count >= 2 else { return nil }
         self.Points = Points
@@ -37,14 +50,20 @@ final class LightningEffect {
         Bolts = Self.JoinPoints(Points)
     }
 
+    /// Whether the bolts have finished fading.
     var IsFinished: Bool { Age > Self.Duration + Self.FadeTime }
 
+    /// Ages the bolts and redraws their jagged paths.
+    ///
+    /// - Parameter Delta: Seconds since the last step.
     func Advance(_ Delta: Float) {
         Age += Delta
     }
 
     /// A network joining every point: each new bolt connects the nearest point not yet joined to the ones that are, plus a couple
     /// of extra random links.
+    ///
+    /// - Parameter Points: The points to join.
     private static func JoinPoints(_ Points: [SIMD3<Float>]) -> [(SIMD3<Float>, SIMD3<Float>)] {
         var Links: [(SIMD3<Float>, SIMD3<Float>)] = []
         var Joined = [Points[0]]
@@ -69,6 +88,11 @@ final class LightningEffect {
         return Links
     }
 
+    /// Adds the bolts and their glow to `List`.
+    ///
+    /// - Parameters:
+    ///   - Camera: The camera's position.
+    ///   - List: The render list to add to.
     func Draw(Camera: SIMD3<Float>, Into List: inout RenderList) {
         let Strength = min(max((Self.Duration + Self.FadeTime - Age) / Self.FadeTime, 0), 1)
         guard Strength > 0 else { return }

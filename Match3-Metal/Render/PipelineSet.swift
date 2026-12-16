@@ -1,10 +1,21 @@
+//
+//  PipelineSet.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//
+
 import Metal
 
 /// Every render pipeline and depth state, made once.
 struct PipelineSet {
+    /// The format the scene is drawn in, with room for brighter than white.
     static let SceneFormat = MTLPixelFormat.rgba16Float
+    /// The format of depth and shadow textures.
     static let DepthFormat = MTLPixelFormat.depth32Float
+    /// The format shown on screen.
     static let OutputFormat = MTLPixelFormat.bgra8Unorm_srgb
+    /// Samples per pixel for smooth edges.
     static let Samples = 4
 
     enum Blend {
@@ -15,19 +26,38 @@ struct PipelineSet {
         case MissingLibrary, MissingFunction(String)
     }
 
+    /// The states that draw solid and see-through meshes, floor, lights, veil and shadows.
     let Lit, Transparent, Floor, Ball, Veil, Shadow: MTLRenderPipelineState
+    /// The states that draw sprites, ribbons, labels and the background.
     let SpriteBlend, SpriteAdd, RibbonBlend, RibbonAdd, Label, Background: MTLRenderPipelineState
+    /// The states for the bloom passes and the final image.
     let BloomDown, BloomUp, Composite: MTLRenderPipelineState
+    /// The depth states: test and write, test only, and neither.
     let DepthWrite, DepthTest, DepthOff: MTLDepthStencilState
 
+    /// Builds every pipeline from the app's shader library.
+    ///
+    /// - Parameter Device: The GPU to build for.
     init(Device: MTLDevice) throws {
         guard let Library = Device.makeDefaultLibrary() else { throw PipelineError.MissingLibrary }
 
+        /// The shader function called `Name`.
+        ///
+        /// - Parameter Name: The shader function's name.
         func Function(_ Name: String) throws -> MTLFunction {
             guard let Found = Library.makeFunction(name: Name) else { throw PipelineError.MissingFunction(Name) }
             return Found
         }
 
+        /// Builds one render pipeline.
+        ///
+        /// - Parameters:
+        ///   - Vertex: The vertex shader's name.
+        ///   - Fragment: The fragment shader's name, or nil to write depth only.
+        ///   - Blend: How colors combine with what is there.
+        ///   - Format: The color format drawn into.
+        ///   - Depth: Whether there is a depth buffer.
+        ///   - Samples: Samples per pixel.
         func Make(_ Vertex: String, _ Fragment: String?, Blend: Blend = .None, Format: MTLPixelFormat = PipelineSet.SceneFormat,
                   Depth: MTLPixelFormat = PipelineSet.DepthFormat, Samples: Int = PipelineSet.Samples) throws -> MTLRenderPipelineState {
             let Description = MTLRenderPipelineDescriptor()
@@ -71,6 +101,11 @@ struct PipelineSet {
         BloomUp = try Make("ScreenVertexShader", "BloomUpFragmentShader", Blend: .Sum, Depth: .invalid, Samples: 1)
         Composite = try Make("ScreenVertexShader", "CompositeFragmentShader", Format: PipelineSet.OutputFormat, Depth: .invalid, Samples: 1)
 
+        /// Builds one depth and stencil state.
+        ///
+        /// - Parameters:
+        ///   - Compare: The depth test.
+        ///   - Writes: Whether passing pixels write their depth.
         func State(_ Compare: MTLCompareFunction, _ Writes: Bool) throws -> MTLDepthStencilState {
             let Description = MTLDepthStencilDescriptor()
             Description.depthCompareFunction = Compare

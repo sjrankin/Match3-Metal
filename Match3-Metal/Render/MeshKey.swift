@@ -1,3 +1,10 @@
+//
+//  MeshKey.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//
+
 /// Which mesh an instance draws. Meshes are built once, when first wanted.
 enum MeshKey: Hashable {
     case Cube, Sphere, Cone, Cylinder, RoundedCube

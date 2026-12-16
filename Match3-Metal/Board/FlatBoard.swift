@@ -1,11 +1,22 @@
+//
+//  FlatBoard.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import simd
 
 /// The 2D board: a `BoardModel` as pieces standing in a vertical grid. In the board's own space it lies in the XY plane (z = 0),
 /// row 0 at the top, centered on the origin. Building, falls, shuffles, joins and the hint are all here, as are
 /// taps and removal.
 final class FlatBoard: BoardScene {
+    /// The rules and pieces of the game in play, or nil before the first one.
     private(set) var Model: BoardModel?
+    /// The lights standing in the Blockers' cells.
     var BlockerLights: [BlockerLight] = []
+    /// Tracks idle time and shows a hint.
     var Hint = IdleHint()
     /// The colors the goal still needs: the hint is for the largest group of one of them. Empty: any color.
     var WantedKinds: [Int] = []
@@ -16,11 +27,24 @@ final class FlatBoard: BoardScene {
 
     /// A full turn takes 23.7 s: not a simple fraction of the Malicious light's 15 s, so the two never fall into step.
     override var AutoYawRate: Float { 2 * .pi / 23.7 }
+    /// The join directions whose bridges each piece draws for itself.
     override var OwnedBridges: Int { 1 | 8 }
+    /// Whether any group is large enough to remove.
     override var HasPlayableGroup: Bool { Model?.HasPlayableGroup ?? false }
 
     // MARK: Game lifecycle
 
+    /// Starts a new game on a flat board with these settings.
+    ///
+    /// - Parameters:
+    ///   - Width: Columns on the board.
+    ///   - Height: Rows on the board.
+    ///   - Colors: How many color groups to deal.
+    ///   - Blockers: How many Blockers to place.
+    ///   - PresetBlockers: Cells that must start with a Blocker.
+    ///   - Gaps: Cells cut out of the board.
+    ///   - PresetPieces: Pieces that must start in given cells.
+    ///   - Flow: The level's own flow, or nil to fall under gravity.
     func NewGame(Width: Int, Height: Int, Colors: Int, Blockers: Int, PresetBlockers: [GridCell] = [], Gaps: [GridCell] = [],
                  PresetPieces: [BoardModel.Preset] = [], Flow: FlowField? = nil) {
         ResetScene()
@@ -43,6 +67,7 @@ final class FlatBoard: BoardScene {
         OnBoardRebuilt()
     }
 
+    /// Creates the nodes for every piece and Blocker in the model.
     private func BuildNodes() {
         guard let Model else { return }
         for Col in 0..<Model.Width {
@@ -57,6 +82,11 @@ final class FlatBoard: BoardScene {
     }
 
     /// A Blocker's light in a cell; `Grow` makes it swell in from nothing.
+    ///
+    /// - Parameters:
+    ///   - Col: The cell's column.
+    ///   - Row: The cell's row.
+    ///   - Grow: Whether the light swells into view.
     func AddBlockerLight(_ Col: Int, _ Row: Int, Grow: Bool) {
         let Light = BlockerLight(Column: Col, Row: Row, Position: CellPosition(GridCell(Col, Row)))
         BlockerLights.append(Light)
@@ -67,16 +97,30 @@ final class FlatBoard: BoardScene {
     }
 
     /// The board-space position of a cell's center; also correct for cells just off the board, where new pieces queue.
+    ///
+    /// - Parameter Cell: The cell.
     func CellPosition(_ Cell: GridCell) -> SIMD3<Float> {
         let Width = Float(Model?.Width ?? 0)
         let Height = Float(Model?.Height ?? 0)
         return [(Float(Cell.x) - (Width - 1) / 2) * Looks.Pitch, (Height / 2 - Float(Cell.y) - 0.5) * Looks.Pitch, 0]
     }
 
+    /// The corners the camera must keep in view.
+    override var FrameCorners: [SIMD3<Float>] {
+        BoxCorners(SIMD3(Float(Model?.Width ?? 11), Float(Model?.Height ?? 11), 1) * Looks.Pitch / 2)
+    }
+
+    /// The flat board is framed as it stands: room for it to spin would leave it small on a wide screen.
+    override var FramePoints: [SIMD3<Float>] {
+        FrameCorners.map { Rotation.act($0) }
+    }
+
+    /// How far back the camera stands where the view's shape is not considered.
     override var FrameDistance: Float {
         Float(max(Model?.Width ?? 11, Model?.Height ?? 11)) * 2.5
     }
 
+    /// Where the camera looks where the view's shape is not considered.
     override var FrameMiddle: SIMD3<Float> {
         [0, Float(Model?.Height ?? 11) * 0.38, 0]
     }
@@ -96,6 +140,7 @@ final class FlatBoard: BoardScene {
         return Local.x > 0 ? GridCell(1, 0) : GridCell(-1, 0)
     }
 
+    /// Smoke rises against the direction pieces fall.
     override var SmokeUp: SIMD3<Float> {
         let Fall = GravityFromUser
         return -simd_normalize(Rotation.act([Float(Fall.x), -Float(Fall.y), 0]))
@@ -103,6 +148,7 @@ final class FlatBoard: BoardScene {
 
     // MARK: Falling and refilling
 
+    /// Moves Blockers if asked to, then refills the board along gravity.
     override func StartDrop() {
         guard let Model else { return }
         OriginBlockers = []
@@ -181,6 +227,12 @@ final class FlatBoard: BoardScene {
     // MARK: Joins
 
     /// Which sides of the piece at a cell have a joined neighbor: same color, present, and not moving.
+    ///
+    /// - Parameters:
+    ///   - Model: The rules of the board.
+    ///   - Piece: The piece in the cell.
+    ///   - Col: The cell's column.
+    ///   - Row: The cell's row.
     private func NeighborMask(_ Model: BoardModel, _ Piece: PieceData, _ Col: Int, _ Row: Int) -> Int {
         var Mask = 0
         for (DeltaCol, DeltaRow, Bit) in [(1, 0, 1), (-1, 0, 2), (0, -1, 4), (0, 1, 8)] {
@@ -192,6 +244,7 @@ final class FlatBoard: BoardScene {
         return Mask
     }
 
+    /// Updates which neighboring pieces are drawn joined.
     override func UpdateJoins() {
         guard let Model else { return }
         let Joined = Styles.CurrentShape.IsJoined
@@ -205,10 +258,12 @@ final class FlatBoard: BoardScene {
 
     // MARK: The idle hint
 
+    /// Takes away any hint.
     override func ClearHint() {
         Hint.Clear()
     }
 
+    /// Hints at the largest group worth removing.
     func ShowHint() {
         guard let Model, !Styles.CurrentShape.IsGlow else { return }
         let Group = Model.LargestGroup(Wanted: WantedKinds)
@@ -217,6 +272,9 @@ final class FlatBoard: BoardScene {
 
     // MARK: Per frame
 
+    /// Advances the board and the idle hint.
+    ///
+    /// - Parameter Delta: Seconds since the last step.
     override func Tick(_ Delta: Float) {
         super.Tick(Delta)
         if Hint.Tick(Delta, Allowed: Model != nil && !Busy && !AttractActive && !InputLocked, Shape: Styles.CurrentShape) {
@@ -229,6 +287,7 @@ final class FlatBoard: BoardScene {
 
     // MARK: Collision and drawing
 
+    /// The board-space box outside which nothing can touch the board.
     override var LocalReach: SIMD3<Float> {
         guard let Model else { return .zero }
         return [Float(Model.Width) * Looks.Pitch / 2 + 1, Float(Model.Height) * Looks.Pitch / 2 + 1, 1.5]
@@ -237,6 +296,7 @@ final class FlatBoard: BoardScene {
     /// Which cells hold a standing piece this frame, so the many collision tests need no dictionary lookups.
     private var SolidCells: [Bool] = []
 
+    /// Records which cells hold a standing piece for this step's collision tests.
     override func PrepareCollision() {
         super.PrepareCollision()
         guard let Model else { return }
@@ -252,12 +312,23 @@ final class FlatBoard: BoardScene {
         SolidCells = Fresh
     }
 
+    /// Whether the cell holds a standing piece.
+    ///
+    /// - Parameters:
+    ///   - Model: The rules of the board.
+    ///   - Col: The cell's column.
+    ///   - Row: The cell's row.
     private func IsSolid(_ Model: BoardModel, _ Col: Int, _ Row: Int) -> Bool {
         let Index = Col + Model.Width * Row
         return Index >= 0 && Index < SolidCells.count && SolidCells[Index]
     }
 
 
+    /// The deepest overlap of a ball with the standing or moving pieces.
+    ///
+    /// - Parameters:
+    ///   - Point: The ball's center, in board space.
+    ///   - Radius: The ball's radius.
     override func LocalPenetration(_ Point: SIMD3<Float>, Radius: Float) -> Contact? {
         guard let Model, abs(Point.z) < 1.5 else { return nil }
         // The deepest overlap wins, so a point in the seam between pieces is pushed out the right way. (Plain numbers throughout:
@@ -292,11 +363,19 @@ final class FlatBoard: BoardScene {
         return Best
     }
 
+    /// Draws a veil sheet the size of the board.
+    ///
+    /// - Parameters:
+    ///   - Sheet: The veil to draw.
+    ///   - List: The render list to add to.
     override func DrawVeil(_ Sheet: Veil, Into List: inout RenderList) {
         guard let Model else { return }
         Sheet.Draw(Board: Matrix, Size: SIMD2(Float(Model.Width), Float(Model.Height)) * Looks.Pitch, Into: &List)
     }
 
+    /// Adds the board and its Blocker lights to `List`.
+    ///
+    /// - Parameter List: The render list to add to.
     override func Draw(Into List: inout RenderList) {
         super.Draw(Into: &List)
         let Board = Matrix
@@ -308,6 +387,10 @@ final class FlatBoard: BoardScene {
     // MARK: - Taps, removal and Attract Mode
 
     /// The cell a world-space ray meets on the board's plane, if it lands inside the rectangle of cells.
+    ///
+    /// - Parameters:
+    ///   - Origin: The ray's start, in world space.
+    ///   - Direction: The ray's direction, in world space.
     private func CellHit(Origin: SIMD3<Float>, Direction: SIMD3<Float>) -> GridCell? {
         guard let Model else { return nil }
         let Ray = LocalRay(Origin: Origin, Direction: Direction)
@@ -320,10 +403,20 @@ final class FlatBoard: BoardScene {
         return Model.InBoard(Col, Row) ? GridCell(Col, Row) : nil
     }
 
+    /// Whether a world-space ray meets a cell of the board.
+    ///
+    /// - Parameters:
+    ///   - Origin: The ray's start, in world space.
+    ///   - Direction: The ray's direction, in world space.
     override func HitsBoard(Origin: SIMD3<Float>, Direction: SIMD3<Float>) -> Bool {
         CellHit(Origin: Origin, Direction: Direction) != nil
     }
 
+    /// Removes the group under a tap, if it is large enough.
+    ///
+    /// - Parameters:
+    ///   - Origin: The ray's start, in world space.
+    ///   - Direction: The ray's direction, in world space.
     override func HandleTap(Origin: SIMD3<Float>, Direction: SIMD3<Float>) {
         guard !Busy, !InputLocked, let Model, let Cell = CellHit(Origin: Origin, Direction: Direction) else { return }
         // A tap that lands on a piece takes any showing hint away (even one that clears no group).
@@ -333,6 +426,9 @@ final class FlatBoard: BoardScene {
         TapCell(Cell)
     }
 
+    /// Removes the group holding `Cell`, if it is large enough.
+    ///
+    /// - Parameter Cell: The tapped cell.
     func TapCell(_ Cell: GridCell) {
         guard !Busy, !InputLocked, let Model else { return }
         let Group = Model.GroupAt(Cell.x, Cell.y)
@@ -366,6 +462,8 @@ final class FlatBoard: BoardScene {
     }
 
     /// Pops the removed pieces out of the board's front face and starts waiting for them to leave their cells.
+    ///
+    /// - Parameter Leaving: The removed pieces' nodes.
     private func SendFlying(_ Leaving: [PieceNode]) {
         if RemovalEffect == .Smoke {
             let Front = SmokeFront

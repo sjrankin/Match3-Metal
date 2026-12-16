@@ -1,3 +1,11 @@
+//
+//  GameController+Settings.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import Foundation
 import simd
 
@@ -5,74 +13,95 @@ import simd
 extension GameController {
     private var Boards: [BoardScene] { [Board2D, Board3D] }
 
+    /// Applies and saves a new piece shape.
+    ///
+    /// - Parameter Old: The shape used before.
     func OnShapeChanged(_ Old: BlockShape) {
         guard Old != Shape else { return }
         Board.SetBlockShape(Shape)
         Store.SaveGameValue(Shape.rawValue, .BlockShape)
     }
 
+    /// Applies and saves a new removal effect.
     func OnEffectChanged() {
         for Item in Boards { Item.RemovalEffect = Effect }
         Store.SaveGameValue(Effect.rawValue, .RemovalEffect)
     }
 
+    /// Applies and saves a new game over effect.
     func OnEndEffectChanged() {
         for Item in Boards { Item.GameOverEffect = EndEffect }
         Store.SaveGameValue(EndEffect.rawValue, .GameOverEffect)
     }
 
+    /// Applies and saves a new removal speed.
     func OnSpeedChanged() {
         for Item in Boards { Item.RemovalSpeed = RemovalSpeed }
         Store.SaveGameValue(Double(RemovalSpeed), .RemovalSpeed)
     }
 
+    /// Applies and saves the lightning setting.
     func OnLightningChanged() {
         for Item in Boards { Item.LightningEnabled = Lightning }
         Store.SaveGameValue(Lightning, .Lightning)
     }
 
+    /// Applies and saves the Blocker zaps setting.
     func OnZapsChanged() {
         for Item in Boards { Item.BlockerZapsEnabled = BlockerZaps }
         Store.SaveGameValue(BlockerZaps, .BlockerZaps)
     }
 
+    /// Applies and saves the shiny highlights setting.
     func OnSpecularChanged() {
         Styles.SpecularEnabled = Specular
         Store.SaveGameValue(Specular, .Specular)
     }
 
+    /// Applies and saves the metallic setting.
     func OnMetallicChanged() {
         Styles.MetallicEnabled = Metallic
         Store.SaveGameValue(Metallic, .Metallic)
     }
 
+    /// Applies and saves whether Attract Mode spins the cube.
     func OnAttractSpinChanged() {
         Board3D.AttractSpin = AttractSpin
         Store.SaveGameValue(AttractSpin, .AttractSpin)
     }
 
+    /// Applies the Auto Rotate setting to both boards.
     func OnAutoRotateChanged() {
         for Item in Boards { Item.AutoRotate = AutoRotate }
     }
 
     /// Attract Mode plays the board the Settings window shows, not a level's: turning it on starts a new game with those values.
+    ///
+    /// - Parameter Old: Whether Attract Mode was on before.
     func OnAttractChanged(_ Old: Bool) {
         guard Started, Attract, !Old else { return }
         if LevelIndex >= 0 { ResumeLevel = LevelIndex }
         SetBoard()
     }
 
+    /// Stops Auto Rotate and turns the board back to face the camera.
     func Recenter() {
         AutoRotate = false
         Board.Recenter()
     }
 
+    /// Shuffles the pieces of the board being played.
     func Shuffle() {
         Board.ShuffleNow()
     }
 
     // MARK: Malicious
 
+    /// Turns a Malicious switch on or off.
+    ///
+    /// - Parameters:
+    ///   - Switch: The switch to change.
+    ///   - On: Whether it is on.
     func SetMalicious(_ Switch: MaliciousSwitch, _ On: Bool) {
         if On {
             Malicious.insert(Switch)
@@ -83,6 +112,9 @@ extension GameController {
         ApplyMalicious(Switch)
     }
 
+    /// Puts a Malicious switch's current setting into effect.
+    ///
+    /// - Parameter Switch: The switch to apply.
     func ApplyMalicious(_ Switch: MaliciousSwitch) {
         let On = Malicious.contains(Switch)
         switch Switch {
@@ -129,12 +161,15 @@ extension GameController {
         VeilShown = true
     }
 
+    /// Lifts the veil.
     func HideVeil() {
         Board.VeilOff()
         VeilShown = false
     }
 
     /// Once a frame: the spinning light and the veil's timing.
+    ///
+    /// - Parameter Delta: Seconds since the last step.
     func MaliciousStep(_ Delta: Float) {
         if Malicious.contains(.Light) {
             LightAngle = (LightAngle - 2 * .pi / Self.LightPeriod * Delta).truncatingRemainder(dividingBy: 2 * .pi)
@@ -172,6 +207,7 @@ extension GameController {
         LevelFilesNote = Note
     }
 
+    /// Writes the built-in level files to the user's Levels folder, to be edited.
     func CopyLevels() {
         let Folder = Levels.ExportBuiltIn()
         LevelFilesNote = "Levels folder: \(Folder) (it is used instead of the built-in files once it has a PrimaryLevelIndex.json)"

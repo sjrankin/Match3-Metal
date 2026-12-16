@@ -1,3 +1,11 @@
+//
+//  BlockerLight.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import simd
 
 /// A Blocker: a bright indigo ball of light that pulses, throwing off red, yellow and orange zaps like a plasma globe.
@@ -10,6 +18,7 @@ final class BlockerLight {
     private static let Branches = 2...7
     private static let BranchReach: ClosedRange<Float> = 0.22...0.5
     private static let ZapWidth: Float = 0.09
+    /// Seconds a Blocker takes to fly to a new cell.
     static let FlyDuration = 0.8
     private static let FlyDistance: Float = 90
     private static let FlyBend: Float = 25
@@ -20,7 +29,9 @@ final class BlockerLight {
 
     /// The cell's center in the board's own space.
     let Position: SIMD3<Float>
+    /// The column of the Blocker's cell.
     let Column: Int
+    /// The row of the Blocker's cell.
     let Row: Int
     /// Swells in from nothing when a Blocker has just moved here.
     var Grow: Float = 1
@@ -33,8 +44,15 @@ final class BlockerLight {
     private var Flight: (Start: SIMD3<Float>, Bend: SIMD3<Float>, End: SIMD3<Float>)?
     private var FlightProgress: Float = 0
 
+    /// Whether the light is on its way to another cell.
     var IsFlying: Bool { Flight != nil }
 
+    /// A light standing in a cell at a board-space position.
+    ///
+    /// - Parameters:
+    ///   - Column: The cell's column.
+    ///   - Row: The cell's row.
+    ///   - Position: The cell's center, in board space.
     init(Column: Int, Row: Int, Position: SIMD3<Float>) {
         self.Column = Column
         self.Row = Row
@@ -42,6 +60,12 @@ final class BlockerLight {
     }
 
     /// Flies off on a randomly curving path until it is far outside the view. `Right`, `Up` and `Toward` are the camera's axes.
+    ///
+    /// - Parameters:
+    ///   - Start: Where the light starts, in world space.
+    ///   - Right: The camera's right vector.
+    ///   - Up: The camera's up vector.
+    ///   - Toward: The direction toward the camera.
     func FlyAway(Start: SIMD3<Float>, Right: SIMD3<Float>, Up: SIMD3<Float>, Toward: SIMD3<Float>) {
         let Angle = Float.random(in: 0..<(2 * .pi))
         let Across = Right * cos(Angle) + Up * sin(Angle)
@@ -52,10 +76,17 @@ final class BlockerLight {
     }
 
     /// `Progress` is 0 to 1 through the flight.
+    ///
+    /// - Parameter Progress: How far along the flight it is, from 0 to 1.
     func SetFlight(_ Progress: Float) {
         FlightProgress = Progress
     }
 
+    /// Advances the pulse, the flight and, if `Zapping`, the zaps.
+    ///
+    /// - Parameters:
+    ///   - Delta: Seconds since the last step.
+    ///   - Zapping: Whether the light may zap its neighbors.
     func Advance(_ Delta: Float, Zapping: Bool) {
         Clock += Delta
         SinceZap += Delta
@@ -94,6 +125,9 @@ final class BlockerLight {
         }
     }
 
+    /// The light's world position, along its arc while flying.
+    ///
+    /// - Parameter Board: The board-to-world transform.
     func WorldPosition(_ Board: simd_float4x4) -> SIMD3<Float> {
         guard let Flight else { return Board.TransformPoint(Position) }
         let T = FlightProgress
@@ -102,6 +136,14 @@ final class BlockerLight {
         return A + (B - A) * T
     }
 
+    /// Adds the light, its halo and its zaps to `List`.
+    ///
+    /// - Parameters:
+    ///   - Board: The board-to-world transform.
+    ///   - Camera: The camera's position.
+    ///   - Right: The camera's right vector.
+    ///   - Up: The camera's up vector.
+    ///   - List: The render list to add to.
     func Draw(Board: simd_float4x4, Camera: SIMD3<Float>, Right: SIMD3<Float>, Up: SIMD3<Float>, Into List: inout RenderList) {
         let Center = WorldPosition(Board)
         let Swell = 0.5 + 0.5 * sin(2 * .pi * Clock / Self.PulsePeriod + Phase)

@@ -1,3 +1,11 @@
+//
+//  CubeModel.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import simd
 
 /// The rules of the 3D cube, with no rendering.
@@ -11,6 +19,7 @@ import simd
 /// edge and onto the next face, and rests on a level face. A gap is filled by the piece above it falling in; a gap at the top is
 /// filled by a new piece that falls in from the sky; a gap neither can reach is filled by a piece sliding in along the surface.
 final class CubeModel {
+    /// The fewest touching pieces that can be removed.
     static let MinimumGroupSize = 3
     private static let MaxRounds = 400
     /// A neighboring cell is downhill enough to fall to when its direction's alignment with gravity is above this.
@@ -21,7 +30,9 @@ final class CubeModel {
     private static let SlideTilt = SIMD3<Float>(0.0123, 0.0071, 0.0097)
     private static let MaxShuffleAttempts = 3
     private static let MaxDealAttempts = 200
+    /// The allowed width, height and depth.
     static let DimensionRange = 3...15
+    /// The steps to a cell's six neighbors.
     static let Neighbors = [CubeCell(1, 0, 0), CubeCell(-1, 0, 0), CubeCell(0, 1, 0), CubeCell(0, -1, 0), CubeCell(0, 0, 1), CubeCell(0, 0, -1)]
 
     enum Face: Int, CaseIterable {
@@ -41,33 +52,55 @@ final class CubeModel {
     }
 
     struct Entry {
+        /// The cell the piece was in.
         let Cell: CubeCell
+        /// The piece.
         let Piece: PieceData
     }
 
     /// A piece that moved or was created in a drop. A new piece's path starts at the cell it was created in; `Depth` says how many
     /// spawn rounds in it was created.
     struct Move {
+        /// The piece that moved.
         let Piece: PieceData
+        /// Every cell it passed through, first to last.
         let Path: [CubeCell]
+        /// Whether the piece was newly created by this drop.
         let Spawned: Bool
+        /// For a new piece, how many were created at the same place before it.
         let Depth: Int
     }
 
     struct Swap {
+        /// The piece that moved.
         let Piece: PieceData
+        /// The cell it left.
         let From: CubeCell
+        /// The cell it went to.
         let To: CubeCell
     }
 
+    /// Cells along X.
     let Width: Int
+    /// Cells along Y.
     let Height: Int
+    /// Cells along Z.
     let Depth: Int
+    /// How many color groups are in play.
     let ColorCount: Int
+    /// Instead of the surface of a box, two flat boards one piece thick that cross: one across X through the middle of Z, one
+    /// across Z through the middle of X, sharing the upright column where they meet. The rules are the cube's.
+    let IsPlus: Bool
+    /// The X index of the upright board across Z on a plus.
+    var MiddleX: Int { Width / 2 }
+    /// The Z index of the upright board across X on a plus.
+    var MiddleZ: Int { Depth / 2 }
+    /// Pieces removed so far.
     private(set) var Score = 0
     private var Rng: SeededGenerator
     /// Surface cell -> piece. A cell with no entry is empty.
     private(set) var Cells: [CubeCell: PieceData] = [:]
+    /// Every cell that holds a piece.
     private(set) var SurfaceCells: [CubeCell] = []
     private var NextId = 1
     private var Paths: [Int: [CubeCell]] = [:]
@@ -75,7 +108,17 @@ final class CubeModel {
     private var PathOrder: [Int] = []
     private var SpawnDepths: [Int: Int] = [:]
 
-    init(Width: Int, Height: Int, Depth: Int, ColorCount: Int, Seed: UInt64 = 0) {
+    /// Deals a new cube, or plus, of this size.
+    ///
+    /// - Parameters:
+    ///   - Width: Cells along X.
+    ///   - Height: Cells along Y.
+    ///   - Depth: Cells along Z.
+    ///   - ColorCount: How many color groups to use.
+    ///   - Seed: The random seed, or 0 for a random one.
+    ///   - IsPlus: Whether to make two crossing boards instead of a cube.
+    init(Width: Int, Height: Int, Depth: Int, ColorCount: Int, Seed: UInt64 = 0, IsPlus: Bool = false) {
+        self.IsPlus = IsPlus
         let Range = Self.DimensionRange
         self.Width = min(max(Width, Range.lowerBound), Range.upperBound)
         self.Height = min(max(Height, Range.lowerBound), Range.upperBound)
@@ -94,22 +137,47 @@ final class CubeModel {
 
     // MARK: Cells and faces
 
+    /// Whether `Cell` is one that holds a piece.
+    ///
+    /// - Parameter Cell: The cell.
     func IsSurface(_ Cell: CubeCell) -> Bool {
         if Cell.x < 0 || Cell.x >= Width || Cell.y < 0 || Cell.y >= Height || Cell.z < 0 || Cell.z >= Depth { return false }
+        if IsPlus { return Cell.x == MiddleX || Cell.z == MiddleZ }
         return Cell.x == 0 || Cell.x == Width - 1 || Cell.y == 0 || Cell.y == Height - 1 || Cell.z == 0 || Cell.z == Depth - 1
     }
 
+    /// The piece in `Cell`, or nil.
+    ///
+    /// - Parameter Cell: The cell.
     func GetPiece(_ Cell: CubeCell) -> PieceData? {
         Cells[Cell]
     }
 
+    /// Puts `Piece` in `Cell`, or empties it.
+    ///
+    /// - Parameters:
+    ///   - Cell: The cell.
+    ///   - Piece: The piece, or nil to empty the cell.
     func SetPiece(_ Cell: CubeCell, _ Piece: PieceData?) {
         Cells[Cell] = Piece
     }
 
     /// Whether a cell lies on a face's plane (edge cells lie on two faces, corners on three).
+    ///
+    /// - Parameters:
+    ///   - Cell: The cell.
+    ///   - Side: The face.
     func OnFace(_ Cell: CubeCell, _ Side: Face) -> Bool {
-        switch Side {
+        // A plus has no outer faces to speak of: its "front" and "left" are its two boards, seen broadside.
+        if IsPlus {
+            switch Side {
+            case .Front, .Back: return Cell.z == MiddleZ
+            case .Left, .Right: return Cell.x == MiddleX
+            case .Top: return Cell.y == Height - 1
+            case .Bottom: return Cell.y == 0
+            }
+        }
+        return switch Side {
         case .Front: Cell.z == Depth - 1
         case .Back: Cell.z == 0
         case .Left: Cell.x == 0
@@ -120,7 +188,17 @@ final class CubeModel {
     }
 
     /// The direction a piece leaves a cell: out of the one face it is on, or out between the faces for an edge or corner.
+    ///
+    /// - Parameter Cell: The cell.
     func OutwardAt(_ Cell: CubeCell) -> SIMD3<Float> {
+        // On a plus: the way to the open sides. The two sides of a board cancel, so in the middle of an arm this is zero.
+        if IsPlus {
+            var Open = SIMD3<Float>.zero
+            for Offset in Self.Neighbors where !IsSurface(Cell &+ Offset) {
+                Open += SIMD3<Float>(Offset)
+            }
+            return Open == .zero ? .zero : simd_normalize(Open)
+        }
         var Sum = SIMD3<Float>.zero
         for Side in Face.allCases where OnFace(Cell, Side) {
             Sum += Side.Normal
@@ -128,15 +206,26 @@ final class CubeModel {
         return Sum == .zero ? [0, 0, 1] : simd_normalize(Sum)
     }
 
+    /// The columns across a face.
+    ///
+    /// - Parameter Side: The face.
     func FaceCols(_ Side: Face) -> Int {
         Side == .Left || Side == .Right ? Depth : Width
     }
 
+    /// The rows down a face.
+    ///
+    /// - Parameter Side: The face.
     func FaceRows(_ Side: Face) -> Int {
         Side == .Top || Side == .Bottom ? Depth : Height
     }
 
     /// The cell at (column, row) of a face's board. Row 0 is the side pieces enter from; a negative row is a cell just off the face.
+    ///
+    /// - Parameters:
+    ///   - Side: The face.
+    ///   - Col: The column across the face.
+    ///   - Row: The row down the face.
     func FaceCell(_ Side: Face, _ Col: Int, _ Row: Int) -> CubeCell {
         switch Side {
         case .Front: CubeCell(Col, Height - 1 - Row, Depth - 1)
@@ -148,28 +237,41 @@ final class CubeModel {
         }
     }
 
+    /// Whether `Cell` holds a piece and is on the face.
+    ///
+    /// - Parameters:
+    ///   - Side: The face.
+    ///   - Cell: The cell.
     func FaceHasCell(_ Side: Face, _ Cell: CubeCell) -> Bool {
         IsSurface(Cell) && OnFace(Cell, Side)
     }
 
+    /// How many pieces are on the face.
+    ///
+    /// - Parameter Side: The face.
     func PieceCountOnFace(_ Side: Face) -> Int {
         Cells.keys.count { OnFace($0, Side) }
     }
 
     // MARK: Making pieces
 
+    /// A new piece with its own id.
+    ///
+    /// - Parameter Kind: The color group.
     func NewPiece(Kind: Int) -> PieceData {
         let Piece = PieceData(Id: NextId, Kind: Kind)
         NextId += 1
         return Piece
     }
 
+    /// A random color group.
     private func RandomKind() -> Int {
         Int.random(in: 0..<ColorCount, using: &Rng)
     }
 
     // MARK: Setup
 
+    /// Fills the board, trying again until there is a group to remove.
     private func Deal() {
         for _ in 0..<Self.MaxDealAttempts {
             FillRandom()
@@ -178,6 +280,7 @@ final class CubeModel {
         ForceGroup()
     }
 
+    /// Fills every cell with a random piece.
     private func FillRandom() {
         Cells.removeAll()
         for Cell in SurfaceCells {
@@ -188,14 +291,17 @@ final class CubeModel {
     /// Last resort for a deal with no group: paint three in a row along the top.
     private func ForceGroup() {
         let Kind = RandomKind()
-        for X in 0..<3 {
-            SetPiece(CubeCell(X, Height - 1, 1), NewPiece(Kind: Kind))
+        for Step in 0..<3 {
+            let Cell = IsPlus ? CubeCell(MiddleX, Step, MiddleZ) : CubeCell(Step, Height - 1, 1)
+            SetPiece(Cell, NewPiece(Kind: Kind))
         }
     }
 
     // MARK: Groups
 
     /// The group of same-colored pieces touching `Start` along a side (across edges too), or empty if there is no piece there.
+    ///
+    /// - Parameter Start: The cell to start from.
     func GroupAt(_ Start: CubeCell) -> [CubeCell] {
         guard let First = GetPiece(Start) else { return [] }
         var Result: [CubeCell] = []
@@ -214,6 +320,7 @@ final class CubeModel {
         return Result
     }
 
+    /// Every set of touching pieces of one color.
     func FindGroups() -> [[CubeCell]] {
         var Groups: [[CubeCell]] = []
         var Seen: Set<CubeCell> = []
@@ -225,15 +332,19 @@ final class CubeModel {
         return Groups
     }
 
+    /// The groups large enough to remove.
     func PlayableGroups() -> [[CubeCell]] {
         FindGroups().filter { $0.count >= Self.MinimumGroupSize }
     }
 
+    /// Whether there is any group to remove.
     var HasPlayableGroup: Bool { !PlayableGroups().isEmpty }
 
     // MARK: Removal
 
     /// Clears a group (3+ pieces only). Returns each piece taken off, or nothing if it was too small.
+    ///
+    /// - Parameter Group: The cells to empty.
     @discardableResult
     func Remove(_ Group: [CubeCell]) -> [Entry] {
         var Removed: [Entry] = []
@@ -249,12 +360,23 @@ final class CubeModel {
 
     // MARK: Gravity and refill
 
+    /// Starts recording the path of `Piece` at `Cell`.
+    ///
+    /// - Parameters:
+    ///   - Piece: The piece that moves.
+    ///   - Cell: The cell it starts in.
     private func StartPath(_ Piece: PieceData, _ Cell: CubeCell) {
         PathOrder.append(Piece.Id)
         Paths[Piece.Id] = [Cell]
         PathPieces[Piece.Id] = Piece
     }
 
+    /// Adds one step to the path of `Piece`.
+    ///
+    /// - Parameters:
+    ///   - Piece: The piece that moves.
+    ///   - From: The cell it leaves.
+    ///   - To: The cell it goes to.
     private func RecordMove(_ Piece: PieceData, _ From: CubeCell, _ To: CubeCell) {
         if Paths[Piece.Id] == nil { StartPath(Piece, From) }
         Paths[Piece.Id]?.append(To)
@@ -262,6 +384,8 @@ final class CubeModel {
 
     /// For each surface cell, the neighboring surface cells a piece could fall into it from, best first. A cell with none is as high
     /// as it gets, and nothing can fall into it. Falling always goes to a lower cell, so it cannot go round in a circle.
+    ///
+    /// - Parameter Down: The direction of gravity, in cube space.
     private func BuildFeeders(_ Down: SIMD3<Float>) -> [CubeCell: [CubeCell]] {
         var Feeders: [CubeCell: [CubeCell]] = [:]
         for Cell in SurfaceCells {
@@ -278,12 +402,23 @@ final class CubeModel {
     }
 
     /// Whether a cell faces the sky, so a new piece can fall onto it from above.
+    ///
+    /// - Parameters:
+    ///   - Cell: The cell.
+    ///   - Up: The direction opposite gravity.
     func IsExposed(_ Cell: CubeCell, Up: SIMD3<Float>) -> Bool {
-        simd_dot(Up, OutwardAt(Cell)) >= Self.SkyMin
+        if IsPlus {
+            return Self.Neighbors.contains { !IsSurface(Cell &+ $0) && simd_dot(Up, SIMD3<Float>($0)) >= Self.SkyMin }
+        }
+        return simd_dot(Up, OutwardAt(Cell)) >= Self.SkyMin
     }
 
     /// Every empty cell takes the piece that can fall into it from above, lowest cells first so a whole column drops in one pass,
     /// until a pass moves nothing.
+    ///
+    /// - Parameters:
+    ///   - Feeders: The cells that can feed each cell.
+    ///   - Order: The order in which to fill cells.
     private func Settle(_ Feeders: [CubeCell: [CubeCell]], _ Order: [CubeCell]) -> Int {
         var MoveCount = 0
         var Changed = true
@@ -305,6 +440,10 @@ final class CubeModel {
     }
 
     /// A new piece in every empty top cell. `Round` counts the spawn rounds so far. Returns how many.
+    ///
+    /// - Parameters:
+    ///   - Sources: The cells where new pieces may appear.
+    ///   - Round: Which round of the drop this is.
     private func SpawnAtSources(_ Sources: [CubeCell], _ Round: Int) -> Int {
         var Spawned = 0
         for Cell in Sources where Cells[Cell] == nil {
@@ -319,6 +458,10 @@ final class CubeModel {
 
     /// A gap that nothing can fall into and that does not face the sky is filled by a piece that slides in along the surface from a
     /// neighbor that is not lower than it. Each cell moves at most once a pass. Returns how many moves it made.
+    ///
+    /// - Parameters:
+    ///   - Down: The direction of gravity.
+    ///   - Up: The direction opposite gravity.
     private func SlideIntoGaps(_ Down: SIMD3<Float>, _ Up: SIMD3<Float>) -> Int {
         let Weak = simd_normalize(Down + Self.SlideTilt)
         var Taken: Set<CubeCell> = []
@@ -348,6 +491,8 @@ final class CubeModel {
     }
 
     /// Closes every gap under `Gravity` (a direction in the cube's own space) until the surface is full.
+    ///
+    /// - Parameter Gravity: The direction of gravity, in cube space.
     @discardableResult
     func Drop(Gravity: SIMD3<Float> = [0, -1, 0]) -> [Move] {
         Paths.removeAll()

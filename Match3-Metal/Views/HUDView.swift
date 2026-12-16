@@ -1,9 +1,19 @@
+//
+//  HUDView.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import SwiftUI
 
 /// The readouts, buttons and prompts around the board.
 struct HUDView: View {
+    /// The game being shown.
     let Controller: GameController
 
+    /// The readouts, titles and buttons in their places.
     var body: some View {
         ZStack {
             if Controller.HUD.ShowReadouts {

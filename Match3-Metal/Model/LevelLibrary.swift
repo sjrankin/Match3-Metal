@@ -1,3 +1,11 @@
+//
+//  LevelLibrary.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import Foundation
 
 /// The list of levels, read at run time from JSON files (see `LevelFormat.md`): `PrimaryLevelIndex.json` lists level files, and each
@@ -6,12 +14,17 @@ import Foundation
 /// The index is looked for in the user's `Levels` folder first (in Documents) and then among the files built into the app. A problem
 /// in a file drops that level or file and is kept in `Problems`; the others still load.
 final class LevelLibrary {
+    /// The file listing the level files in order.
     static let IndexName = "PrimaryLevelIndex.json"
     /// The most a map can be, either way (cells), and the fewest cells a level can have open.
     static let MaxMapSize = 20
+    /// The smallest width or height of a level map.
     static let MinMapSize = 3
+    /// The fewest open cells a map may have.
     static let MinOpenCells = 3
+    /// The most colors a level may use.
     static let MaxColors = 8
+    /// The fewest colors a level may use.
     static let MinColors = 3
     /// Extra turns on top of the taps the goal needs, as a fraction of them.
     private static let FudgeMostPieces = 0.25
@@ -32,12 +45,20 @@ final class LevelLibrary {
     /// Where the difficulty test's results are kept between launches.
     private let StatsURL: URL
 
+    /// The levels that loaded.
     private(set) var Levels: [LevelDefinition] = []
+    /// What was wrong with anything that did not load.
     private(set) var Problems: [String] = []
     /// A description of the folder the index was read from.
     private(set) var SourceName = ""
     private var UsesUserDirectory = false
 
+    /// Loads the levels from the user's folder, or else the built-in files.
+    ///
+    /// - Parameters:
+    ///   - UserDirectory: The folder of the user's own level files.
+    ///   - BuiltIn: The level files shipped in the app.
+    ///   - StatsURL: Where difficulty measurements are saved.
     init(UserDirectory: URL = URL.documentsDirectory.appending(path: "Levels"),
          BuiltIn: [String: URL] = LevelLibrary.BundledFiles(),
          StatsURL: URL = URL.applicationSupportDirectory.appending(path: "LevelDifficulty.json")) {
@@ -47,11 +68,13 @@ final class LevelLibrary {
         Reload()
     }
 
+    /// The level files shipped in the app, by file name.
     static func BundledFiles() -> [String: URL] {
         let Files = Bundle.main.urls(forResourcesWithExtension: "json", subdirectory: nil) ?? []
         return Dictionary(Files.map { ($0.lastPathComponent, $0) }, uniquingKeysWith: { First, _ in First })
     }
 
+    /// How many levels there are.
     var Count: Int { Levels.count }
 
     /// Reads the index and every level file again.
@@ -93,11 +116,17 @@ final class LevelLibrary {
         return UserDirectory.path(percentEncoded: false)
     }
 
+    /// Records and prints a problem.
+    ///
+    /// - Parameter Text: What went wrong.
     private func Problem(_ Text: String) {
         Problems.append(Text)
         print("Levels: \(Text)")
     }
 
+    /// The parsed contents of a level file, or nil with a problem recorded.
+    ///
+    /// - Parameter Name: The file's name.
     private func ReadJSON(_ Name: String) -> Any? {
         let Location = UsesUserDirectory ? UserDirectory.appending(path: Name) : BuiltIn[Name]
         guard let Location, let Contents = try? Data(contentsOf: Location) else {
@@ -112,6 +141,9 @@ final class LevelLibrary {
         }
     }
 
+    /// Loads the levels in one file.
+    ///
+    /// - Parameter FileName: The file's name.
     private func LoadFile(_ FileName: String) {
         let Contents = ReadJSON(FileName)
         guard let Object = Contents as? [String: Any], let Entries = Object["Levels"] as? [Any] else {
@@ -133,11 +165,21 @@ final class LevelLibrary {
         }
     }
 
+    /// `Value` as a whole number, if it is a number.
+    ///
+    /// - Parameter Value: A value read from JSON.
     private static func Integer(_ Value: Any?) -> Int? {
         (Value as? NSNumber)?.intValue
     }
 
     /// What a file's level entry says as a `LevelDefinition`, or nil (with the problems noted) if it cannot be played.
+    ///
+    /// - Parameters:
+    ///   - Fields: The level's JSON entry.
+    ///   - FileName: The file it is in.
+    ///   - Position: Its position in the file.
+    ///   - Number: Its number among all levels.
+    ///   - Place: How to describe it in problem messages.
     func Parse(_ Fields: [String: Any], FileName: String, Position: Int, Number: Int, Place: String) -> LevelDefinition? {
         let Level = LevelDefinition()
         Level.Source = FileName
@@ -193,6 +235,11 @@ final class LevelLibrary {
     }
 
     /// A choice given by name (any case) or index.
+    ///
+    /// - Parameters:
+    ///   - Choices: The choices to search.
+    ///   - Value: A value read from JSON.
+    ///   - Name: The part of a choice that holds its name.
     private static func Find<Choice>(_ Choices: [Choice], _ Value: Any, Name: KeyPath<Choice, String>) -> Choice? {
         if let Text = Value as? String {
             return Choices.first { $0[keyPath: Name].lowercased() == Text.lowercased() }
@@ -205,12 +252,20 @@ final class LevelLibrary {
 
     private struct Meaning {
         enum MeaningType: String { case Gap, Blocker, Piece }
+        /// What the map symbol stands for.
         let Is: MeaningType
+        /// The color group of a preset piece, or -1.
         var Group = -1
+        /// The countdown of a preset piece.
         var Count = 0
     }
 
     /// Reads "Map" and "Legend" into the level's size, gaps, Blockers and fixed pieces.
+    ///
+    /// - Parameters:
+    ///   - Fields: The level's JSON entry.
+    ///   - Level: The level being filled in.
+    ///   - Place: How to describe it in problem messages.
     private func ParseMap(_ Fields: [String: Any], _ Level: LevelDefinition, _ Place: String) -> Bool {
         guard let Map = Fields["Map"] as? [Any], !Map.isEmpty else {
             Problem("\(Place): needs a \"Map\": a list of text rows")
@@ -272,6 +327,11 @@ final class LevelLibrary {
 
     /// Reads the optional "Flow" and "Links". The flow is all or nothing: unless every open cell has a direction or a link, it is
     /// ignored (with a note in `Problems`).
+    ///
+    /// - Parameters:
+    ///   - Fields: The level's JSON entry.
+    ///   - Level: The level being filled in.
+    ///   - Place: How to describe it in problem messages.
     private func ParseFlow(_ Fields: [String: Any], _ Level: LevelDefinition, _ Place: String) -> Bool {
         if Fields["Flow"] == nil && Fields["Links"] == nil { return true }
         let Width = Level.Dimensions.x
@@ -326,12 +386,20 @@ final class LevelLibrary {
         return true
     }
 
+    /// A cell from a two-number list.
+    ///
+    /// - Parameter Value: A value read from JSON.
     private static func CellOf(_ Value: Any?) -> GridCell? {
         guard let Pair = Value as? [NSNumber], Pair.count == 2 else { return nil }
         return GridCell(Pair[0].intValue, Pair[1].intValue)
     }
 
     /// The map symbols and what they mean, or nil (with the problem noted) if a Legend entry is wrong.
+    ///
+    /// - Parameters:
+    ///   - Given: The level's own map symbols, as read from JSON.
+    ///   - Colors: How many colors the level uses.
+    ///   - Place: How to describe the level in problem messages.
     private func Legends(_ Given: Any?, _ Colors: Int, _ Place: String) -> [Character: Meaning]? {
         var Result: [Character: Meaning] = [".": Meaning(Is: .Gap), "#": Meaning(Is: .Piece), "B": Meaning(Is: .Blocker)]
         guard let Given else { return Result }
@@ -365,16 +433,27 @@ final class LevelLibrary {
     }
 
     /// The difficulty a level has before the difficulty test has measured it: its number in the list, up to 10.
+    ///
+    /// - Parameter Number: The level's number.
     static func InitialDifficulty(_ Number: Int) -> Int {
         min(max(Number, LevelDefinition.MinDifficulty), LevelDefinition.MaxDifficulty)
     }
 
+    /// The difficulty, 1 to 10, of a level needing `MeanTurns` of the turns allowed.
+    ///
+    /// - Parameters:
+    ///   - MeanTurns: The average turns needed to finish.
+    ///   - AllowedTurns: The turns the level allows.
     static func DifficultyFor(MeanTurns: Double, AllowedTurns: Int) -> Int {
         let Ratio = MeanTurns / max(Double(AllowedTurns), 1)
         return min(max(Int((1 + 9 * (Ratio - EasyRatio) / (HardRatio - EasyRatio)).rounded()), 1), 10)
     }
 
     /// Turns for a goal of `Pieces` pieces on a board with this many pieces.
+    ///
+    /// - Parameters:
+    ///   - Pieces: The pieces to be removed.
+    ///   - BoardPieces: The open cells on the board.
     static func TurnsFor(Pieces: Int, BoardPieces: Int) -> Int {
         let Fraction = min(max(Double(BoardPieces - FewestBoardPieces) / Double(MostBoardPieces - FewestBoardPieces), 0), 1)
         let Base = Int((Double(Pieces) / PiecesPerTurn).rounded(.up))
@@ -385,17 +464,26 @@ final class LevelLibrary {
     // MARK: Difficulty test results
 
     private struct Stats: Codable {
+        /// The average number of turns the bot needed.
         var MeanTurns: Double
+        /// The share of the bot's games won.
         var WinRate: Double
+        /// The turns allowed when these were measured.
         var Turns: Int
     }
 
+    /// The saved difficulty measurements.
     private func ReadStats() -> [String: Stats] {
         guard let Contents = try? Data(contentsOf: StatsURL) else { return [:] }
         return (try? JSONDecoder().decode([String: Stats].self, from: Contents)) ?? [:]
     }
 
     /// Records a level's test result and saves it for the next launch.
+    ///
+    /// - Parameters:
+    ///   - Index: The level's index.
+    ///   - MeanTurns: The average turns the bot needed.
+    ///   - WinRate: The share of games the bot won.
     func Record(Index: Int, MeanTurns: Double, WinRate: Double) {
         let Level = Levels[Index]
         Level.MeanTurns = MeanTurns

@@ -1,8 +1,22 @@
+//
+//  BoltDrawing.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import simd
 
 /// Shared pieces for drawing electrical zaps: a jagged path and a camera-facing ribbon along it.
 extension RibbonBatch {
     /// A jagged path from `From` to `To`: the midpoint of each segment is pushed sideways by a random amount, repeatedly.
+    ///
+    /// - Parameters:
+    ///   - From: Where the path starts.
+    ///   - To: Where it ends.
+    ///   - Spread: How far the path strays from a straight line.
+    ///   - Rounds: How many times each segment is split.
     static func JaggedPath(_ From: SIMD3<Float>, _ To: SIMD3<Float>, Spread: Float, Rounds: Int = 5) -> [SIMD3<Float>] {
         var Points = [From, To]
         var Offset = simd_distance(From, To) * Spread
@@ -26,6 +40,12 @@ extension RibbonBatch {
 
     /// A camera-facing ribbon along `Path`, thickest in the middle, tapering to a point at each end. Consecutive ribbons are joined
     /// by doubled (degenerate) vertices.
+    ///
+    /// - Parameters:
+    ///   - Path: The points the ribbon follows.
+    ///   - Width: The ribbon's width.
+    ///   - Camera: The camera's position, which the ribbon faces.
+    ///   - Color: The ribbon's color.
     mutating func AddRibbon(_ Path: [SIMD3<Float>], Width: Float, Camera: SIMD3<Float>, Color: SIMD4<Float>) {
         let Count = Path.count
         guard Count > 1 else { return }

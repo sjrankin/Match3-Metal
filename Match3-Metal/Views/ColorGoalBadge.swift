@@ -1,11 +1,21 @@
+//
+//  ColorGoalBadge.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import SwiftUI
 
 /// One color of the goal: a circle in that color with the number of pieces still to remove inside it, or a checkmark once there
 /// are none left.
 struct ColorGoalBadge: View {
+    /// The goal shown.
     let Goal: GoalStatus
     @ScaledMetric(relativeTo: .largeTitle) private var Diameter = 72.0
 
+    /// A disc in the group's color with the count left.
     var body: some View {
         Circle()
             .fill(Color(Piece: Goal.Kind))

@@ -1,3 +1,11 @@
+//
+//  Looks.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import simd
 
 /// How pieces look: the shape, the colors (with the Malicious color switches), the finish, and the drawing of one piece. One instance
@@ -5,6 +13,7 @@ import simd
 final class Looks {
     /// The distance between cell centers, and the size of a piece within its cell.
     static let Pitch: Float = 1
+    /// The width of a piece within its cell.
     static let BlockSize: Float = 0.92
     /// How much larger than the piece its black edge is drawn.
     static let OutlineScale: Float = 1.05
@@ -25,17 +34,26 @@ final class Looks {
         [0.95, 0.85, 0.20], [0.85, 0.30, 0.80], [0.55, 0.35, 0.20], [0.95, 0.55, 0.15],
     ]
 
+    /// The shape pieces are drawn with.
     var CurrentShape = BlockShape.Cube
+    /// Whether pieces have shiny highlights.
     var SpecularEnabled = false
+    /// Whether pieces look metallic.
     var MetallicEnabled = false
+    /// Malicious: whether the group colors are swapped around.
     var Scrambled = false
+    /// Malicious: whether the colors are washed out.
     var Faded = false
+    /// Malicious: whether every piece is white.
     var AllWhite = false
+    /// Which palette entry each group shows while scrambled.
     private(set) var Order = Array(0..<8)
     /// The color each group is drawn in right now (sRGB). The game itself always works with the group.
     private(set) var Shown = Looks.Palette
 
     /// A new random scramble over the first `Groups` groups: every one of them takes the color of a different one of them.
+    ///
+    /// - Parameter Groups: How many color groups are in play.
     func Reshuffle(Groups: Int) {
         let Count = min(max(Groups, 0), Self.Palette.count)
         var Fresh = Array(0..<8)
@@ -49,6 +67,9 @@ final class Looks {
         Order = Fresh
     }
 
+    /// The color group `Kind` shows, after the Malicious color switches.
+    ///
+    /// - Parameter Kind: The color group.
     func ShownColor(_ Kind: Int) -> SIMD3<Float> {
         var Result = Scrambled ? Self.Palette[Order[Kind]] : Self.Palette[Kind]
         if Faded {
@@ -59,6 +80,7 @@ final class Looks {
         return Result
     }
 
+    /// Works out the shown colors again after a switch changes.
     func RefreshColors() {
         Shown = Self.Palette.indices.map { ShownColor($0) }
     }
@@ -72,6 +94,11 @@ final class Looks {
     }
 
     /// The mesh of the current shape's body, or nil for the Glow shapes (which are only light).
+    ///
+    /// - Parameters:
+    ///   - Shape: The piece shape.
+    ///   - JoinMask: Which sides are joined to neighbors, one bit each.
+    ///   - Shell: Whether the outline shell is wanted.
     private func BodyKey(_ Shape: BlockShape, _ JoinMask: Int, Shell: Bool) -> MeshKey? {
         switch Shape {
         case .Cube: .Cube
@@ -86,6 +113,9 @@ final class Looks {
         }
     }
 
+    /// The hint pattern and its sizes for `Shape`, as the shader takes them.
+    ///
+    /// - Parameter Shape: The piece shape.
     private func PatternNumbers(_ Shape: BlockShape) -> SIMD4<Float> {
         switch Shape {
         case .Sphere, .JoinedSpheres: [HintPattern.Stripes.rawValue, 32, 0, 0]
@@ -100,7 +130,9 @@ final class Looks {
 
     /// How a fading piece is drawn.
     struct Fade {
+        /// How opaque the body of a fading piece is, from 0 to 1.
         var Body: Float = 1
+        /// How opaque its outline is, from 0 to 1.
         var Edge: Float = 1
         /// What is left of the shine (the highlight, metal and clear coat).
         var Shine: Float = 1
@@ -108,6 +140,16 @@ final class Looks {
 
     /// Draws one piece standing at `Model`. `BridgeBits` are the join directions this piece draws the bridge for (its neighbor on
     /// the other side draws the rest). `Hinted` paints the idle hint's pattern in `HintTint`.
+    ///
+    /// - Parameters:
+    ///   - Kind: The color group.
+    ///   - Model: The piece-to-world transform.
+    ///   - JoinMask: Which sides are joined to neighbors, one bit each.
+    ///   - BridgeBits: Which join directions this piece draws the bridges for.
+    ///   - HintTint: The hint pattern's color, or nil if not hinted.
+    ///   - Fading: How faded the piece is, or nil if solid.
+    ///   - Emission: Light the piece gives off.
+    ///   - List: The render list to add to.
     func Draw(Kind: Int, Model: simd_float4x4, JoinMask: Int = 0, BridgeBits: Int = 0, HintTint: SIMD3<Float>? = nil,
               Fading: Fade? = nil, Emission: SIMD3<Float> = .zero, Into List: inout RenderList) {
         let Shape = CurrentShape
@@ -148,6 +190,13 @@ final class Looks {
         }
     }
 
+    /// Adds the rods that link a joined piece to its neighbors.
+    ///
+    /// - Parameters:
+    ///   - Body: The settings shared by the rods.
+    ///   - Model: The piece-to-world transform.
+    ///   - Bits: Which join directions get a rod, one bit each.
+    ///   - List: The render list to add to.
     private func DrawRods(Body: MeshInstance, Model: simd_float4x4, Bits: Int, Into List: inout RenderList) {
         let Width = Self.BlockSize * Self.BridgeFraction
         for (Index, Axis) in Self.JoinDirections.enumerated() where Bits & (1 << Index) != 0 {
@@ -169,9 +218,22 @@ final class Looks {
     }
 
     /// A soft ball of light: a big faint halo plus a small bright core, and a streak of small glows toward joined neighbors.
+    ///
+    /// - Parameters:
+    ///   - Color: The light's color.
+    ///   - Model: The piece-to-world transform.
+    ///   - Bits: Which join directions get a link, one bit each.
+    ///   - Alpha: How strong the glow is.
+    ///   - List: The render list to add to.
     private func DrawGlow(Color: SIMD3<Float>, Model: simd_float4x4, Bits: Int, Alpha: Float, Into List: inout RenderList) {
         let Scale = simd_length(SIMD3(Model.columns.0.x, Model.columns.0.y, Model.columns.0.z))
         let Core = Color.Mixed(.one, 0.65)
+        /// Adds one glowing sprite.
+        ///
+        /// - Parameters:
+        ///   - Position: Where the glow goes, relative to the piece.
+        ///   - Halo: The size of the soft outer glow.
+        ///   - Heart: The size of the bright middle.
         func Add(_ Position: SIMD3<Float>, _ Halo: Float, _ Heart: Float) {
             let Params = SIMD4<Float>(SpriteFalloff.Glow.rawValue, 0, 0, 0)
             List.AdditiveSprites.append(SpriteInstance(PositionSize: SIMD4(Position, Halo * Scale), Color: SIMD4(Color, 0.85 * Alpha), Params: Params))

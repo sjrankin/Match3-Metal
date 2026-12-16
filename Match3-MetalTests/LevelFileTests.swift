@@ -1,3 +1,11 @@
+//
+//  LevelFileTests.swift
+//  Match3-MetalTests
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import Testing
 @testable import Match3_Metal
 
@@ -8,10 +16,16 @@ struct LevelFileTests {
          "Map": ["#c#r#", "#####", "..B##"]]
     }
 
+    /// Parses one level from `Fields`.
+    ///
+    /// - Parameters:
+    ///   - Fields: The level's JSON entry.
+    ///   - Library: The library that reads it.
     private func Parse(_ Fields: [String: Any], _ Library: LevelLibrary) -> LevelDefinition? {
         Library.Parse(Fields, FileName: "Test.json", Position: 1, Number: 1, Place: "test")
     }
 
+    /// Every shipped level file loads cleanly.
     @Test func ShippedFilesLoadWithoutProblems() {
         let Library = TestLibrary()
         #expect(Library.Problems.isEmpty, "\(Library.Problems)")
@@ -19,6 +33,7 @@ struct LevelFileTests {
         #expect(Set(Library.Levels.map(\.Id)).count == Library.Count)
     }
 
+    /// A well-formed level reads as written.
     @Test func GoodLevelParses() throws {
         let Level = try #require(Parse(Good, TestLibrary()))
         #expect(Level.Dimensions == [5, 3, 0])
@@ -28,12 +43,14 @@ struct LevelFileTests {
         #expect(Level.TimeCount == 9)
     }
 
+    /// A level can name the Wireframe shape.
     @Test func WireframeShapeIsFoundByName() throws {
         let Level = try #require(Parse(Good.merging(["Shape": "wireframe"]) { _, New in New }, TestLibrary()))
         #expect(Level.Shape == .Wireframe)
         #expect(BlockShape.Wireframe.IsCubeLike)
     }
 
+    /// Each kind of mistake in a level is refused.
     @Test func BadLevelsAreRejected() {
         let Cases: [[String: Any]] = [
             ["Colors": 2], ["Goals": [Any]()], ["Goals": [["Group": 4, "Remove": 3]]], ["Map": [String]()], ["Map": ["##", "##"]],
@@ -48,6 +65,7 @@ struct LevelFileTests {
         }
     }
 
+    /// Shipped levels stay full as they are played.
     @Test func EveryShippedLevelStaysFull() {
         for Level in TestLibrary().Levels {
             let Model = BoardModel(Width: Level.Dimensions.x, Height: Level.Dimensions.y, ColorCount: Level.ColorCount,
@@ -65,6 +83,7 @@ struct LevelFileTests {
         }
     }
 
+    /// The bot can finish every shipped level.
     @Test func BotFinishesEveryLevel() {
         for Level in TestLibrary().Levels {
             let Turns = Level.PlayOnce()
@@ -72,6 +91,7 @@ struct LevelFileTests {
         }
     }
 
+    /// The difficulty rating rises with the turns needed.
     @Test func DifficultyRisesWithTheTurnsNeeded() {
         #expect(LevelLibrary.DifficultyFor(MeanTurns: 1, AllowedTurns: 20) == 1)
         #expect(LevelLibrary.DifficultyFor(MeanTurns: 90, AllowedTurns: 20) == 10)

@@ -1,7 +1,17 @@
+//
+//  BoardLayout.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 /// The shapes of the irregular 2D boards. A layout is a picture of the board, one string per row, top row first: `#` is a cell,
 /// `.` is a gap. The cells of a layout are all connected along their sides.
 struct BoardLayout {
+    /// The layout's name.
     let Name: String
+    /// One string for each row, marking which cells are part of the board.
     let Rows: [String]
 
     /// Columns x rows of the layout's rectangle.
@@ -21,15 +31,20 @@ struct BoardLayout {
     /// How many cells (pieces and Blockers) the layout has.
     var CellCount: Int { Size.x * Size.y - Gaps.count }
 
+    /// The name of the plain rectangle.
     static let RectangleName = "Rectangle"
 
     /// "Rectangle" first, then every layout. A saved choice is an index into this list.
     static var Names: [String] { [RectangleName] + All.map(\.Name) }
 
+    /// The layout called `Name`, if there is one.
+    ///
+    /// - Parameter Name: The layout's name.
     static func Named(_ Name: String) -> BoardLayout? {
         All.first { $0.Name == Name }
     }
 
+    /// Every irregular layout.
     static let All: [BoardLayout] = [
         BoardLayout(Name: "Diamond", Rows: [
             "....#....", "...###...", "..#####..", ".#######.", "#########", ".#######.", "..#####..", "...###...", "....#....",

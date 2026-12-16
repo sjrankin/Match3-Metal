@@ -1,9 +1,18 @@
+//
+//  GameController+Difficulty.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import Foundation
 
 /// The difficulty test (Settings > Level Difficulty): plays every level with a simple bot and records how many turns it took.
 extension GameController {
     private static let Trials = 30
 
+    /// Plays every level many times with the bot and rates how hard each one is.
     func StartDifficultyTest() {
         guard !Difficulty.Running else { return }
         SettingsOpen = false

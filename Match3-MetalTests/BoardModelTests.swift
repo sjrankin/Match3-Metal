@@ -1,8 +1,17 @@
+//
+//  BoardModelTests.swift
+//  Match3-MetalTests
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import Testing
 @testable import Match3_Metal
 
 @MainActor
 struct BoardModelTests {
+    /// Two touching pieces are not a group; three are.
     @Test func GroupsNeedThreeTouchingPieces() {
         let Model = BoardModel(Width: 5, Height: 5, ColorCount: 8, Seed: 1)
         for Col in 0..<5 {
@@ -22,6 +31,11 @@ struct BoardModelTests {
         #expect(Model.GroupAt(0, 4).count == 1, "diagonal pieces do not connect")
     }
 
+    /// Removals refill the whole board whichever way gravity points.
+    ///
+    /// - Parameters:
+    ///   - Direction: The direction pieces fall.
+    ///   - Blockers: How many Blockers are on the board.
     @Test(arguments: Directions, [0, 8])
     func DropsRefillTheBoard(Direction: GridCell, Blockers: Int) {
         let Model = BoardModel(Width: 11, Height: 11, ColorCount: 5, BlockerCount: Blockers, Seed: 11)
@@ -43,6 +57,11 @@ struct BoardModelTests {
         if Blockers == 0 { #expect(Model.PieceCount == 121) }
     }
 
+    /// Boards with cut-out cells still end each drop full.
+    ///
+    /// - Parameters:
+    ///   - Name: The layout's name.
+    ///   - Direction: The direction pieces fall.
     @Test(arguments: ["Diamond", "Cross", "Hourglass", "Heart", "Ring", "Octagon"], Directions)
     func GapBoardsEndFull(Name: String, Direction: GridCell) throws {
         let Layout = try #require(BoardLayout.Named(Name))
@@ -60,6 +79,9 @@ struct BoardModelTests {
         #expect(Model.PieceCount == Layout.Size.x * Layout.Size.y - Layout.Gaps.count)
     }
 
+    /// Moving Blockers never splits the board or loses pieces.
+    ///
+    /// - Parameter Seed: The random seed.
     @Test(arguments: [UInt64(5), 6, 7, 8])
     func MovedBlockersKeepTheBoardConnected(Seed: UInt64) {
         let Model = BoardModel(Width: 11, Height: 11, ColorCount: 5, BlockerCount: 3, Seed: Seed)
@@ -72,6 +94,7 @@ struct BoardModelTests {
         #expect(Model.EveryFillableCellFull)
     }
 
+    /// Removing a group counts down the numbered pieces beside it.
     @Test func CountdownsGoDownBesideARemovedGroup() throws {
         let Model = BoardModel(Width: 5, Height: 5, ColorCount: 4, Seed: 1)
         for Col in 0..<5 {

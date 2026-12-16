@@ -1,9 +1,19 @@
+//
+//  ReplayPromptView.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import SwiftUI
 
 /// "Replay?  Yes  No", shown after a level is failed.
 struct ReplayPromptView: View {
+    /// The game the answer goes to.
     let Controller: GameController
 
+    /// The question with its Yes and No buttons.
     var body: some View {
         HStack {
             Text("Replay?")

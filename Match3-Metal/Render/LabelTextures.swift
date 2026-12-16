@@ -1,3 +1,10 @@
+//
+//  LabelTextures.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//
+
 import CoreText
 import Metal
 import simd
@@ -6,12 +13,18 @@ import simd
 struct LabelTextures {
     /// The width of a label's square texture, and the world units per texel.
     static let Side = 256
+    /// The size in the world of one texel of a label.
     static let WorldPerTexel: Float = 0.0065
     private static let FontSize: CGFloat = 96
     private static let OutlineSize: CGFloat = 24
 
     private var Cache: [String: MTLTexture] = [:]
 
+    /// The texture for `Text`, drawn the first time it is asked for.
+    ///
+    /// - Parameters:
+    ///   - Text: What the label says.
+    ///   - Device: The GPU that holds the texture.
     mutating func Texture(_ Text: String, Device: MTLDevice) -> MTLTexture? {
         if let Found = Cache[Text] { return Found }
         let Made = Self.Make(Text, Device: Device)
@@ -19,6 +32,11 @@ struct LabelTextures {
         return Made
     }
 
+    /// Draws `Text` into a new texture.
+    ///
+    /// - Parameters:
+    ///   - Text: What the label says.
+    ///   - Device: The GPU that holds the texture.
     private static func Make(_ Text: String, Device: MTLDevice) -> MTLTexture? {
         guard let Space = CGColorSpace(name: CGColorSpace.sRGB),
               let Context = CGContext(data: nil, width: Side, height: Side, bitsPerComponent: 8, bytesPerRow: Side * 4,

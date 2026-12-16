@@ -1,3 +1,11 @@
+//
+//  GameController+Input.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import Foundation
 import simd
 
@@ -10,6 +18,11 @@ extension GameController {
     private static let DragRadiansPerPoint: Float = 0.008
     private static let CameraDistances: ClosedRange<Float> = 4...60
 
+    /// Turns the board once a press has moved far enough to be a drag.
+    ///
+    /// - Parameters:
+    ///   - Start: Where the press began, in the view.
+    ///   - Location: Where the pointer is now.
     func DragChanged(Start: CGPoint, Location: CGPoint) {
         Board2D.Hint.RecordActivity()
         if !Gesture.Dragging {
@@ -24,6 +37,10 @@ extension GameController {
     }
 
     /// A press and release without much movement in between is a tap.
+    ///
+    /// - Parameters:
+    ///   - Location: Where the press ended.
+    ///   - ViewSize: The size of the board's view.
     func DragEnded(Location: CGPoint, ViewSize: CGSize) {
         Board2D.Hint.RecordActivity()
         if Gesture.Dragging {
@@ -34,6 +51,10 @@ extension GameController {
     }
 
     /// A tap on the board plays it; two quick taps in the view but off the board recenter it.
+    ///
+    /// - Parameters:
+    ///   - Location: The tapped point in the view.
+    ///   - ViewSize: The size of the board's view.
     func Tap(At Location: CGPoint, ViewSize: CGSize) {
         let Ray = Scene.Ray(At: Location, ViewSize: ViewSize)
         if Board.HitsBoard(Origin: Ray.Origin, Direction: Ray.Direction) {
@@ -52,6 +73,8 @@ extension GameController {
     }
 
     /// Positive steps zoom in, negative ones out.
+    ///
+    /// - Parameter Steps: Positive to zoom in, negative to zoom out.
     func Zoom(Steps: Float) {
         Board2D.Hint.RecordActivity()
         let Factor = Steps > 0 ? pow(0.93, Steps) : pow(1.07, -Steps)

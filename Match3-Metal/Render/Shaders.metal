@@ -1,62 +1,116 @@
+//
+//  Shaders.metal
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 #include <metal_stdlib>
 using namespace metal;
 
 // MARK: - Layouts shared with Swift
 
+/// One vertex of a mesh.
 struct MeshVertex {
+    /// The vertex position.
     float4 Position;
+    /// The surface normal.
     float4 Normal;
 };
 
+/// One copy of a mesh to draw.
 struct Instance {
+    /// The mesh-to-world transform.
     float4x4 Model;
+    /// The base color.
     float4 Color;
-    float4 Surface;     // roughness, metallic, specular, clear coat
+    /// Roughness, metallic, specular and clear coat.
+    float4 Surface;
+    /// Light the surface gives off.
     float4 Emission;
-    float4 Pattern;     // kind (-1 unlit), and its numbers
+    /// The pattern kind (-1 is unlit) and its numbers.
+    float4 Pattern;
 };
 
+/// One square facing the camera.
 struct Sprite {
+    /// The center, and the size in w.
     float4 PositionSize;
+    /// Its color.
     float4 Color;
+    /// How the shape falls off.
     float4 Params;
 };
 
+/// One vertex of a ribbon.
 struct RibbonVertex {
+    /// The position in the world.
     float4 Position;
+    /// Its color.
     float4 Color;
 };
 
+/// A small light in the scene.
 struct PointLight {
+    /// The position, and the reach in w.
     float4 PositionRange;
+    /// Its color.
     float4 Color;
 };
 
+/// What every shader needs for one frame.
 struct FrameUniforms {
+    /// World space to the camera's clip space.
     float4x4 ViewProjection;
+    /// World space to the sun's clip space.
     float4x4 LightViewProjection;
-    float4 CameraPosition;      // w: time
+    /// The camera position; time in w.
+    float4 CameraPosition;
+    /// The camera's right vector.
     float4 CameraRight;
+    /// The camera's up vector.
     float4 CameraUp;
-    float4 SunDirection;        // toward the light; w: energy
-    float4 Ambient;             // linear color times energy; w: how strong the sun's highlight is
-    float4 Params;              // reflections on, background kind, aspect, number of point lights
+    /// Toward the sun; its energy in w.
+    float4 SunDirection;
+    /// Linear ambient color times energy; the strength of the sun's highlight in w.
+    float4 Ambient;
+    /// Reflections on, background kind, aspect ratio and number of point lights.
+    float4 Params;
 };
 
 // MARK: - Lit meshes
 
+/// What the mesh vertex shader passes on.
 struct MeshOut {
+    /// The clip-space position.
     float4 Position [[position]];
+    /// The world position.
     float3 World;
+    /// The world normal.
     float3 Normal;
+    /// The position on the mesh.
     float3 Local;
+    /// The normal on the mesh.
     float3 LocalNormal;
+    /// The base color.
     float4 Color [[flat]];
+    /// Roughness, metallic, specular and clear coat.
     float4 Surface [[flat]];
+    /// Light given off.
     float4 Emission [[flat]];
+    /// The pattern kind and its numbers.
     float4 Pattern [[flat]];
 };
 
+/// Places a mesh instance for the camera.
+///
+/// - Parameters:
+///   - VertexId: Which vertex of the mesh.
+///   - InstanceId: Which copy of the mesh.
+///   - Vertices: The mesh's vertices.
+///   - Instances: One entry for each copy.
+///   - Frame: The frame's shared values.
 vertex MeshOut MeshVertexShader(uint VertexId [[vertex_id]], uint InstanceId [[instance_id]],
                                 const device MeshVertex *Vertices [[buffer(0)]], const device Instance *Instances [[buffer(1)]],
                                 constant FrameUniforms &Frame [[buffer(2)]]) {
@@ -78,6 +132,8 @@ vertex MeshOut MeshVertexShader(uint VertexId [[vertex_id]], uint InstanceId [[i
 }
 
 /// The idle hint's patterns: which of black and the piece's color a point gets.
+///
+/// - Parameter In: The mesh vertex shader's output.
 static float PatternShade(MeshOut In) {
     int Kind = int(In.Pattern.x + 0.5);
     if (Kind == 1) {
@@ -104,6 +160,11 @@ static float PatternShade(MeshOut In) {
     return 1.0 - (Sum - 2.0 * floor(Sum / 2.0));
 }
 
+/// How many tiny facets face the half vector (the GGX distribution).
+///
+/// - Parameters:
+///   - NdotH: The cosine between the normal and the half vector.
+///   - Roughness: The surface roughness.
 static float DistributionGGX(float NdotH, float Roughness) {
     float A = Roughness * Roughness;
     float A2 = A * A;
@@ -111,6 +172,12 @@ static float DistributionGGX(float NdotH, float Roughness) {
     return A2 / (M_PI_F * D * D);
 }
 
+/// How much the tiny facets shadow and mask each other.
+///
+/// - Parameters:
+///   - NdotL: The cosine between the normal and the light.
+///   - NdotV: The cosine between the normal and the viewer.
+///   - Roughness: The surface roughness.
 static float Visibility(float NdotL, float NdotV, float Roughness) {
     float A = Roughness * Roughness;
     float V = NdotL * sqrt(NdotV * NdotV * (1 - A * A) + A * A);
@@ -118,10 +185,21 @@ static float Visibility(float NdotL, float NdotV, float Roughness) {
     return 0.5 / max(V + L, 0.0001);
 }
 
+/// How reflectance rises at grazing angles.
+///
+/// - Parameters:
+///   - F0: The reflectance seen head on.
+///   - VdotH: The cosine between the viewer and the half vector.
 static float3 Fresnel(float3 F0, float VdotH) {
     return F0 + (1 - F0) * pow(1 - VdotH, 5);
 }
 
+/// How much sunlight reaches a world position: 0 in shadow, 1 in the open.
+///
+/// - Parameters:
+///   - World: The world position.
+///   - Frame: The frame's shared values.
+///   - ShadowMap: The depth seen from the sun.
 static float ShadowAmount(float3 World, constant FrameUniforms &Frame, depth2d<float> ShadowMap) {
     constexpr sampler Compare(coord::normalized, filter::linear, address::clamp_to_edge, compare_func::less_equal);
     float4 Spot = Frame.LightViewProjection * float4(World, 1);
@@ -141,6 +219,11 @@ static float ShadowAmount(float3 World, constant FrameUniforms &Frame, depth2d<f
 }
 
 /// What glossy pieces reflect: the drawn sky's gradient, or a soft sky when the background is the plain color.
+///
+/// - Parameters:
+///   - Direction: The direction reflected.
+///   - Roughness: The surface roughness.
+///   - Background: Which background is shown.
 static float3 ReflectedSky(float3 Direction, float Roughness, int Background) {
     float Up = clamp(Direction.y * 0.5 + 0.5, 0.0, 1.0);
     if (Background == 1) {
@@ -161,6 +244,16 @@ static float3 ReflectedSky(float3 Direction, float Roughness, int Background) {
     return mix(Sharp, mix(float3(0.11), float3(0.42, 0.52, 0.78), Up), Roughness);
 }
 
+/// The color of a surface under the sun, the ambient light and the point lights.
+///
+/// - Parameters:
+///   - Albedo: The surface color.
+///   - Surface: Roughness, metallic, specular and clear coat.
+///   - World: The world position.
+///   - Normal: The surface normal.
+///   - Frame: The frame's shared values.
+///   - Lights: The point lights.
+///   - ShadowMap: The depth seen from the sun.
 static float3 Lit(float3 Albedo, float4 Surface, float3 World, float3 Normal, constant FrameUniforms &Frame,
                   constant PointLight *Lights, depth2d<float> ShadowMap) {
     float Roughness = clamp(Surface.x, 0.05, 1.0);
@@ -178,11 +271,14 @@ static float3 Lit(float3 Albedo, float4 Surface, float3 World, float3 Normal, co
 
     float3 Color = Diffuse * Frame.Ambient.rgb;
     if (NdotL > 0) {
+        /// How much sunlight reaches a world position: 0 in shadow, 1 in the open.
         float Shadow = ShadowAmount(World, Frame, ShadowMap);
+        /// How many tiny facets face the half vector (the GGX distribution).
         float3 Specular = DistributionGGX(NdotH, Roughness) * Visibility(NdotL, NdotV, Roughness) * Fresnel(F0, VdotH)
             * M_PI_F * Frame.Ambient.w;
         float3 Sun = Diffuse + Specular;
         if (Surface.w > 0) {
+            /// How many tiny facets face the half vector (the GGX distribution).
             float Coat = DistributionGGX(NdotH, 0.12) * 0.25 / max(VdotH * VdotH, 0.01) * Fresnel(float3(0.04), VdotH).x;
             Sun += Coat * Surface.w * M_PI_F;
         }
@@ -205,6 +301,7 @@ static float3 Lit(float3 Albedo, float4 Surface, float3 World, float3 Normal, co
         float3 Reflected = Sky * (F0 * Environment.x + Environment.y * clamp(50 * F0.g, Metallic, 1.0));
         if (Surface.w > 0) {
             // The clear coat takes some of the light the layer under it would have had.
+            /// How reflectance rises at grazing angles.
             float Coat = Fresnel(float3(0.04), max(NdotV, 0.25)).x * Surface.w;
             Color *= 1 - Coat;
             Reflected = Reflected * (1 - Coat) + ReflectedSky(reflect(-V, N), 0.06, int(Frame.Params.y)) * Coat;
@@ -214,6 +311,13 @@ static float3 Lit(float3 Albedo, float4 Surface, float3 World, float3 Normal, co
     return Color;
 }
 
+/// Shades a solid piece.
+///
+/// - Parameters:
+///   - In: The mesh vertex shader's output.
+///   - Frame: The frame's shared values.
+///   - Lights: The point lights.
+///   - ShadowMap: The depth seen from the sun.
 fragment float4 LitFragmentShader(MeshOut In [[stage_in]], constant FrameUniforms &Frame [[buffer(2)]],
                                   constant PointLight *Lights [[buffer(3)]], depth2d<float> ShadowMap [[texture(0)]]) {
     if (In.Pattern.x < -0.5) {
@@ -227,6 +331,12 @@ fragment float4 LitFragmentShader(MeshOut In [[stage_in]], constant FrameUniform
 }
 
 /// The checkerboard floor, squares one unit across. With the Sky behind, the gray squares are see-through.
+///
+/// - Parameters:
+///   - In: The mesh vertex shader's output.
+///   - Frame: The frame's shared values.
+///   - Lights: The point lights.
+///   - ShadowMap: The depth seen from the sun.
 fragment float4 FloorFragmentShader(MeshOut In [[stage_in]], constant FrameUniforms &Frame [[buffer(2)]],
                                     constant PointLight *Lights [[buffer(3)]], depth2d<float> ShadowMap [[texture(0)]]) {
     float2 P = In.World.xz;
@@ -247,6 +357,10 @@ fragment float4 FloorFragmentShader(MeshOut In [[stage_in]], constant FrameUnifo
 }
 
 /// A Blocker's ball of light: nearly solid out to the middle, then fading to the rim.
+///
+/// - Parameters:
+///   - In: The mesh vertex shader's output.
+///   - Frame: The frame's shared values.
 fragment float4 BallFragmentShader(MeshOut In [[stage_in]], constant FrameUniforms &Frame [[buffer(2)]]) {
     float Facing = abs(dot(normalize(In.Normal), normalize(Frame.CameraPosition.xyz - In.World)));
     float Out = sqrt(saturate(1 - Facing * Facing));
@@ -255,10 +369,20 @@ fragment float4 BallFragmentShader(MeshOut In [[stage_in]], constant FrameUnifor
 }
 
 /// The veil multiplies what is behind it.
+///
+/// - Parameter In: The mesh vertex shader's output.
 fragment float4 VeilFragmentShader(MeshOut In [[stage_in]]) {
     return float4(In.Color.rgb, 1);
 }
 
+/// Places a mesh instance as the sun sees it.
+///
+/// - Parameters:
+///   - VertexId: Which vertex of the mesh.
+///   - InstanceId: Which copy of the mesh.
+///   - Vertices: The mesh's vertices.
+///   - Instances: One entry for each copy.
+///   - Frame: The frame's shared values.
 vertex float4 ShadowVertexShader(uint VertexId [[vertex_id]], uint InstanceId [[instance_id]],
                                  const device MeshVertex *Vertices [[buffer(0)]], const device Instance *Instances [[buffer(1)]],
                                  constant FrameUniforms &Frame [[buffer(2)]]) {
@@ -267,13 +391,25 @@ vertex float4 ShadowVertexShader(uint VertexId [[vertex_id]], uint InstanceId [[
 
 // MARK: - Sprites, ribbons and labels
 
+/// What the sprite vertex shader passes on.
 struct SpriteOut {
+    /// The clip-space position.
     float4 Position [[position]];
+    /// Where in the square, from -1 to 1.
     float2 Corner;
+    /// Its color.
     float4 Color [[flat]];
+    /// How the shape fades toward its edge.
     float Falloff [[flat]];
 };
 
+/// Turns a sprite into a square facing the camera.
+///
+/// - Parameters:
+///   - VertexId: Which corner of the square.
+///   - InstanceId: Which sprite.
+///   - Sprites: The sprites to draw.
+///   - Frame: The frame's shared values.
 vertex SpriteOut SpriteVertexShader(uint VertexId [[vertex_id]], uint InstanceId [[instance_id]],
                                     const device Sprite *Sprites [[buffer(0)]], constant FrameUniforms &Frame [[buffer(2)]]) {
     float2 Corner = float2(VertexId & 1 ? 1 : -1, VertexId & 2 ? 1 : -1);
@@ -288,6 +424,9 @@ vertex SpriteOut SpriteVertexShader(uint VertexId [[vertex_id]], uint InstanceId
     return Out;
 }
 
+/// Draws the soft round shape of a sprite.
+///
+/// - Parameter In: The sprite vertex shader's output.
 fragment float4 SpriteFragmentShader(SpriteOut In [[stage_in]]) {
     float R = length(In.Corner);
     if (R >= 1) {
@@ -305,17 +444,31 @@ fragment float4 SpriteFragmentShader(SpriteOut In [[stage_in]]) {
     return float4(In.Color.rgb, Alpha * In.Color.a);
 }
 
+/// Draws a countdown number.
+///
+/// - Parameters:
+///   - In: The sprite vertex shader's output.
+///   - Text: The label's texture.
 fragment float4 LabelFragmentShader(SpriteOut In [[stage_in]], texture2d<float> Text [[texture(0)]]) {
     constexpr sampler Smooth(filter::linear, address::clamp_to_edge);
     float4 Sample = Text.sample(Smooth, float2(In.Corner.x * 0.5 + 0.5, 0.5 - In.Corner.y * 0.5));
     return Sample;
 }
 
+/// What the ribbon vertex shader passes on.
 struct RibbonOut {
+    /// The clip-space position.
     float4 Position [[position]];
+    /// Its color.
     float4 Color;
 };
 
+/// Places one ribbon vertex.
+///
+/// - Parameters:
+///   - VertexId: Which vertex of the ribbon.
+///   - Vertices: The ribbon's vertices.
+///   - Frame: The frame's shared values.
 vertex RibbonOut RibbonVertexShader(uint VertexId [[vertex_id]], const device RibbonVertex *Vertices [[buffer(0)]],
                                     constant FrameUniforms &Frame [[buffer(2)]]) {
     RibbonOut Out;
@@ -324,17 +477,26 @@ vertex RibbonOut RibbonVertexShader(uint VertexId [[vertex_id]], const device Ri
     return Out;
 }
 
+/// Draws a ribbon in its vertex color.
+///
+/// - Parameter In: The ribbon vertex shader's output.
 fragment float4 RibbonFragmentShader(RibbonOut In [[stage_in]]) {
     return In.Color;
 }
 
 // MARK: - Full screen: backgrounds, bloom and the final image
 
+/// What the full-screen vertex shader passes on.
 struct ScreenOut {
+    /// The clip-space position.
     float4 Position [[position]];
+    /// Where on the screen, from 0 to 1.
     float2 UV;
 };
 
+/// Covers the whole screen with one triangle.
+///
+/// - Parameter VertexId: Which corner of the triangle.
 vertex ScreenOut ScreenVertexShader(uint VertexId [[vertex_id]]) {
     float2 UV = float2((VertexId << 1) & 2, VertexId & 2);
     ScreenOut Out;
@@ -343,19 +505,29 @@ vertex ScreenOut ScreenVertexShader(uint VertexId [[vertex_id]]) {
     return Out;
 }
 
+/// A repeatable pseudo-random number for a point.
+///
+/// - Parameter P: The point.
 static float SkyHash(float2 P) {
     P = fract(P * float2(123.34, 456.21));
     P += dot(P, P + 45.32);
     return fract(P.x * P.y);
 }
 
+/// Smooth noise.
+///
+/// - Parameter P: The point.
 static float Noise(float2 P) {
     float2 I = floor(P);
     float2 F = fract(P);
     F = F * F * (3.0 - 2.0 * F);
+    /// A repeatable pseudo-random number for a point.
     return mix(mix(SkyHash(I), SkyHash(I + float2(1, 0)), F.x), mix(SkyHash(I + float2(0, 1)), SkyHash(I + float2(1, 1)), F.x), F.y);
 }
 
+/// Several layers of noise, for clouds.
+///
+/// - Parameter P: The point.
 static float Fbm(float2 P) {
     float Sum = 0;
     float Amplitude = 0.5;
@@ -367,6 +539,9 @@ static float Fbm(float2 P) {
     return Sum;
 }
 
+/// Two repeatable pseudo-random numbers for a point.
+///
+/// - Parameter P: The point.
 static float2 Hash2(float2 P) {
     float3 Q = fract(float3(P.xyx) * float3(0.1031, 0.1030, 0.0973));
     Q += dot(Q, Q.yzx + 33.33);
@@ -374,10 +549,17 @@ static float2 Hash2(float2 P) {
 }
 
 /// A blue sky with slowly drifting, fluffy clouds.
+///
+/// - Parameters:
+///   - UV: Where on the screen.
+///   - Aspect: Width over height.
+///   - Time: Seconds the scene has run.
 static float3 CloudSky(float2 UV, float Aspect, float Time) {
     float3 Color = mix(float3(0.12, 0.40, 0.88), float3(0.60, 0.82, 0.98), pow(UV.y, 1.3));
     float2 P = float2(UV.x * Aspect, UV.y) * 2.6 + float2(Time * 0.1125, Time * 0.0075);
+    /// Several layers of noise, for clouds.
     float Density = Fbm(P);
+    /// Several layers of noise, for clouds.
     float Toward = Fbm(P + float2(-0.06, -0.09));
     float Cover = smoothstep(0.46, 0.74, Density);
     float Light = clamp(0.62 + (Density - Toward) * 5.0, 0.0, 1.0);
@@ -386,6 +568,11 @@ static float3 CloudSky(float2 UV, float Aspect, float Time) {
 }
 
 /// A dark blue night with three layers of stars that twinkle slowly.
+///
+/// - Parameters:
+///   - UV: Where on the screen.
+///   - Aspect: Width over height.
+///   - Time: Seconds the scene has run.
 static float3 NightSky(float2 UV, float Aspect, float Time) {
     float3 Color = mix(float3(0.005, 0.012, 0.05), float3(0.035, 0.05, 0.14), pow(UV.y, 2.0));
     for (int Layer = 0; Layer < 3; Layer++) {
@@ -393,7 +580,9 @@ static float3 NightSky(float2 UV, float Aspect, float Time) {
         float2 Grid = float2(UV.x * Aspect, UV.y) * Density + float(Layer) * 31.7;
         float2 Cell = floor(Grid);
         float2 Local = fract(Grid) - 0.5;
+        /// Two repeatable pseudo-random numbers for a point.
         float2 Random = Hash2(Cell);
+        /// Two repeatable pseudo-random numbers for a point.
         float2 Other = Hash2(Cell + 71.3);
         if (Random.x > 0.55) {
             float2 Place = (Random - 0.5) * 0.6;
@@ -408,6 +597,11 @@ static float3 NightSky(float2 UV, float Aspect, float Time) {
 }
 
 /// Flying through space: stars drift out from the middle of the screen, growing and brightening as they come near.
+///
+/// - Parameters:
+///   - UV: Where on the screen.
+///   - Aspect: Width over height.
+///   - Time: Seconds the scene has run.
 static float3 StarFlight(float2 UV, float Aspect, float Time) {
     float3 Color = float3(0.004, 0.006, 0.02);
     float2 Centered = (UV - 0.5) * float2(Aspect, 1.0);
@@ -420,6 +614,7 @@ static float3 StarFlight(float2 UV, float Aspect, float Time) {
         float2 Grid = Centered * Scale + float2(float(Layer) * 13.7 + Round * 5.3, float(Layer) * 7.1 - Round * 2.9);
         float2 Cell = floor(Grid);
         float2 Local = fract(Grid) - 0.5;
+        /// Two repeatable pseudo-random numbers for a point.
         float2 Random = Hash2(Cell + float(Layer) * 19.0 + Round * 3.0);
         if (Random.x > 0.78) {
             float2 Place = (Random - 0.5) * 0.7;
@@ -433,6 +628,11 @@ static float3 StarFlight(float2 UV, float Aspect, float Time) {
     return Color;
 }
 
+/// Draws the chosen background.
+///
+/// - Parameters:
+///   - In: The full-screen vertex shader's output.
+///   - Frame: The frame's shared values.
 fragment float4 BackgroundFragmentShader(ScreenOut In [[stage_in]], constant FrameUniforms &Frame [[buffer(2)]]) {
     int Kind = int(Frame.Params.y);
     float Aspect = Frame.Params.z;
@@ -442,6 +642,11 @@ fragment float4 BackgroundFragmentShader(ScreenOut In [[stage_in]], constant Fra
 }
 
 /// A blurred half-size copy. `Threshold` keeps only what is brighter than the lit scene itself (for the first step).
+///
+/// - Parameters:
+///   - In: The full-screen vertex shader's output.
+///   - Source: The image to shrink.
+///   - Threshold: The brightness above which light blooms.
 fragment float4 BloomDownFragmentShader(ScreenOut In [[stage_in]], texture2d<float> Source [[texture(0)]],
                                         constant float &Threshold [[buffer(0)]]) {
     constexpr sampler Smooth(filter::linear, address::clamp_to_edge);
@@ -460,6 +665,10 @@ fragment float4 BloomDownFragmentShader(ScreenOut In [[stage_in]], texture2d<flo
 }
 
 /// A tent-filtered copy of the next smaller level, added to the one it is drawn into.
+///
+/// - Parameters:
+///   - In: The full-screen vertex shader's output.
+///   - Source: The blurred image to enlarge.
 fragment float4 BloomUpFragmentShader(ScreenOut In [[stage_in]], texture2d<float> Source [[texture(0)]]) {
     constexpr sampler Smooth(filter::linear, address::clamp_to_edge);
     float2 Texel = 1.0 / float2(Source.get_width(), Source.get_height());
@@ -473,6 +682,12 @@ fragment float4 BloomUpFragmentShader(ScreenOut In [[stage_in]], texture2d<float
     return float4(Sum, 1);
 }
 
+/// Adds the bloom and produces the final image.
+///
+/// - Parameters:
+///   - In: The full-screen vertex shader's output.
+///   - Scene: The drawn scene.
+///   - Bloom: The blurred bright parts.
 fragment float4 CompositeFragmentShader(ScreenOut In [[stage_in]], texture2d<float> Scene [[texture(0)]],
                                         texture2d<float> Bloom [[texture(1)]]) {
     constexpr sampler Smooth(filter::linear, address::clamp_to_edge);

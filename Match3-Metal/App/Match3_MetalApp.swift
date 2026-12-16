@@ -9,6 +9,7 @@ import SwiftUI
 
 @main
 struct Match3_MetalApp: App {
+    /// The app's one window.
     var body: some Scene {
         WindowGroup {
             ContentView()

@@ -1,3 +1,11 @@
+//
+//  FlyerSystem.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import simd
 
 /// The pieces taken off a board. A removed piece pops out of the board's front face, falls under gravity to the floor, bounces off the
@@ -11,7 +19,9 @@ final class FlyerSystem {
     private static let MiniMeBudget = 700
     /// How much faster the small copies leave in a game over than when one piece is removed.
     private static let BlowApartSpeedFactor: Float = 1.5
+    /// How many fragments a popped piece breaks into.
     static let FragmentsPerPiece = 10...14
+    /// How many shards a shattered piece breaks into.
     static let ShardsPerPiece = 14...20
     private static let FragmentScale: Float = 0.34
     private static let ShardSize: ClosedRange<Float> = 0.24...0.4
@@ -19,8 +29,11 @@ final class FlyerSystem {
     private static let MiniMeSpeed: ClosedRange<Float> = (9 * 1.0724)...(18 * 1.0724)
     /// A flying piece ignores the board for this long after it pops out.
     private static let LaunchClearTime: Float = 0.25
+    /// The longest a refill waits for removed pieces to clear, in seconds.
     static let VacateTimeout: Float = 2
+    /// The same wait while the whole board is exploding.
     static let ExplodeVacateTimeout: Float = 0.35
+    /// Seconds a piece takes to fade away.
     static let FadeDuration: Float = 0.5
     private static let MaxAge: Float = 4
     private static let RestAge: Float = 1.2
@@ -32,19 +45,26 @@ final class FlyerSystem {
     /// How many steps a body must lie still on the floor before it is left alone.
     private static let SleepSteps = 30
 
+    /// The shared piece shapes and colors.
     let Styles: Looks
     /// How fast removed pieces leave, as a multiple of the base launch speed.
     var RemovalSpeed: Float = 1
+    /// The bodies in flight.
     private(set) var Flyers: [FlyingBody] = []
     private var SeenEpoch = 0
+    /// The puffs of smoke in the air.
     var SmokeBursts: [SmokeBurst] = []
     /// Time not yet simulated.
     private var Accumulated: Float = 0
 
+    /// An empty system drawing with `Styles`.
+    ///
+    /// - Parameter Styles: The piece shapes and colors.
     init(Styles: Looks) {
         self.Styles = Styles
     }
 
+    /// Whether nothing is in flight.
     var IsEmpty: Bool { Flyers.isEmpty }
 
     /// Forgets every flyer and puff of smoke.
@@ -54,6 +74,11 @@ final class FlyerSystem {
         Accumulated = 0
     }
 
+    /// A body for one piece, or part of one, of group `Kind`.
+    ///
+    /// - Parameters:
+    ///   - Kind: The color group.
+    ///   - Position: Where the body starts, in world space.
     private func NewBody(Kind: Int, At Position: SIMD3<Float>) -> FlyingBody {
         var Body = FlyingBody(Position: Position)
         Body.Kind = Kind
@@ -66,6 +91,11 @@ final class FlyerSystem {
 
     /// Pops a piece of color `Kind` out from `From` (world space): `Basis` carries the pop, given in the board's own axes (x
     /// sideways, y up, z out of the face), into the world.
+    ///
+    /// - Parameters:
+    ///   - Kind: The color group.
+    ///   - From: Where the piece was, in world space.
+    ///   - Basis: The launch directions: its Z axis is the way out.
     func Launch(Kind: Int, From: SIMD3<Float>, Basis: simd_float3x3) {
         if Flyers.count >= Self.MaxFlyers { return }
         var Body = NewBody(Kind: Kind, At: From)
@@ -79,6 +109,13 @@ final class FlyerSystem {
     }
 
     /// Breaks a removed piece into small copies of itself that fly off at high speed in every direction.
+    ///
+    /// - Parameters:
+    ///   - Kind: The color group.
+    ///   - From: Where the piece was, in world space.
+    ///   - Count: How many small copies to make.
+    ///   - SpeedFactor: A multiplier on how fast they fly.
+    ///   - Unlimited: Whether to ignore the limit on how many there may be.
     func MiniMe(Kind: Int, From: SIMD3<Float>, Count: Int, SpeedFactor: Float = 1, Unlimited: Bool = false) {
         if !Unlimited && Flyers.count >= Self.MaxFragments { return }
         for _ in 0..<Count {
@@ -96,6 +133,11 @@ final class FlyerSystem {
     }
 
     /// Shatters a removed piece into thin flat shards, some square and some triangular.
+    ///
+    /// - Parameters:
+    ///   - Kind: The color group.
+    ///   - From: Where the piece was, in world space.
+    ///   - Count: How many shards to make.
     func Explode(Kind: Int, From: SIMD3<Float>, Count: Int) {
         if Flyers.count >= Self.MaxFragments { return }
         for _ in 0..<Count {
@@ -119,6 +161,10 @@ final class FlyerSystem {
     }
 
     /// Blows a whole board apart the way a game over is set to.
+    ///
+    /// - Parameters:
+    ///   - Entries: The color group and world position of each piece.
+    ///   - Effect: How the board is to be blown apart.
     func BlowApart(_ Entries: [(Kind: Int, Position: SIMD3<Float>)], Effect: GameOverEffect) {
         switch Effect {
         case .Explosion: ExplodeAll(Entries)
@@ -128,6 +174,8 @@ final class FlyerSystem {
 
     /// Breaks every piece of a board into small copies of itself that fly away at once. Pieces already removed and still flying
     /// are broken up too, where they are; the small ones already flying are left to finish.
+    ///
+    /// - Parameter Entries: The color group and world position of each piece.
     func MiniMeAll(_ Entries: [(Kind: Int, Position: SIMD3<Float>)]) {
         var All = Entries
         for Body in Flyers where Body.Shard == nil && Body.Scale >= 1 {
@@ -141,6 +189,8 @@ final class FlyerSystem {
     }
 
     /// Shatters a whole board at once. Pieces already removed and still flying are shattered too, where they are.
+    ///
+    /// - Parameter Entries: The color group and world position of each piece.
     func ExplodeAll(_ Entries: [(Kind: Int, Position: SIMD3<Float>)]) {
         var All = Entries
         for Body in Flyers where Body.Shard == nil {
@@ -159,6 +209,10 @@ final class FlyerSystem {
     }
 
     /// Moves every flyer on by `Delta` seconds, in fixed steps.
+    ///
+    /// - Parameters:
+    ///   - Delta: Seconds since the last step.
+    ///   - Board: The solid things to bounce off, if any.
     func Advance(_ Delta: Float, Board: StaticCollider?) {
         for Burst in SmokeBursts {
             Burst.Age += Delta
@@ -183,15 +237,21 @@ final class FlyerSystem {
         }
     }
 
+    /// Moves every waking body one fixed step and settles its collisions.
+    ///
+    /// - Parameters:
+    ///   - Delta: The length of the fixed step.
+    ///   - Board: The solid things to bounce off, if any.
     private func Simulate(_ Delta: Float, Board: StaticCollider?) {
         for Index in Flyers.indices where !Flyers[Index].Asleep {
             Flyers[Index].Touching = false
             Flyers[Index].Integrate(Delta)
         }
+        // Pieces push each other first, and the board has the last word: pressed by a heap, one must not end up inside it.
+        CollidePairs()
         for Index in Flyers.indices where !Flyers[Index].Asleep {
             Flyers[Index].Collide(Board)
         }
-        CollidePairs()
         for Index in Flyers.indices.reversed() {
             var Body = Flyers[Index]
             // Timers run on the pieces' own clock.
@@ -246,6 +306,11 @@ final class FlyerSystem {
     }
 
 
+    /// Bounces two overlapping flying bodies apart.
+    ///
+    /// - Parameters:
+    ///   - A: The index of one body.
+    ///   - B: The index of the other.
     private func CollidePair(_ A: Int, _ B: Int) {
         let Between = Flyers[A].Position - Flyers[B].Position
         let Reach = Flyers[A].BallRadius + Flyers[B].BallRadius
@@ -257,20 +322,26 @@ final class FlyerSystem {
         if Flyers[B].Asleep && simd_length_squared(Flyers[A].Velocity) > 0.25 { Flyers[B].Asleep = false; Flyers[B].RestSteps = 0 }
         let Distance = DistanceSquared.squareRoot()
         let Normal = Between / Distance
-        let Share = Flyers[A].InverseMass + Flyers[B].InverseMass
+        // A body left asleep does not give way: pushed, it would stay wherever the push left it, which may be inside the board.
+        let MassA = Flyers[A].Asleep ? 0 : Flyers[A].InverseMass
+        let MassB = Flyers[B].Asleep ? 0 : Flyers[B].InverseMass
+        let Share = MassA + MassB
         let Approach = simd_dot(Flyers[A].Velocity - Flyers[B].Velocity, Normal)
         if Approach < 0 {
             let Impulse = -1.15 * Approach / Share
-            Flyers[A].Velocity += Normal * Impulse * Flyers[A].InverseMass
-            Flyers[B].Velocity -= Normal * Impulse * Flyers[B].InverseMass
+            Flyers[A].Velocity += Normal * Impulse * MassA
+            Flyers[B].Velocity -= Normal * Impulse * MassB
         }
         let Push = Normal * (Reach - Distance) * 0.5
-        Flyers[A].Position += Push * (Flyers[A].InverseMass / Share)
-        Flyers[B].Position -= Push * (Flyers[B].InverseMass / Share)
+        Flyers[A].Position += Push * (MassA / Share)
+        Flyers[B].Position -= Push * (MassB / Share)
     }
 
     // MARK: Drawing
 
+    /// Adds the flying bodies and smoke to `List`.
+    ///
+    /// - Parameter List: The render list to add to.
     func Draw(Into List: inout RenderList) {
         for Body in Flyers {
             let Progress = Body.FadeAge / Self.FadeDuration

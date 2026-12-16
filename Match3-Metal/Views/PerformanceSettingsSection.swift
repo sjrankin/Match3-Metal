@@ -1,8 +1,18 @@
+//
+//  PerformanceSettingsSection.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import SwiftUI
 
 struct PerformanceSettingsSection: View {
+    /// The game being set up.
     let Controller: GameController
 
+    /// The frame rate settings.
     var body: some View {
         @Bindable var Controller = Controller
         Section {

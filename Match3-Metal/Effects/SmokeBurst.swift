@@ -1,3 +1,11 @@
+//
+//  SmokeBurst.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import simd
 
 /// The "Puff of Smoke" removal effect: the pieces are gone at once and a few soft, gray puffs are left where each stood. The puffs
@@ -22,26 +30,42 @@ final class SmokeBurst {
     private static let TintShare: Float = 0.3
 
     private struct Puff {
+        /// Where the puff starts.
         let Start: SIMD3<Float>
+        /// How far and which way it travels.
         let Path: SIMD3<Float>
+        /// Its size at the start.
         let StartSize: Float
+        /// Its size at the end.
         let EndSize: Float
+        /// Its color.
         let Color: SIMD3<Float>
+        /// How opaque it is at most.
         let Strength: Float
     }
 
+    /// Seconds the burst lasts.
     let Life: Float
+    /// Seconds since it began.
     var Age: Float = 0
     private var Puffs: [Puff] = []
 
     /// How many puffs each piece of a group of `Pieces` gets: fewer for a big group.
+    ///
+    /// - Parameter Pieces: How many pieces are being removed.
     static func PuffsFor(_ Pieces: Int) -> Int {
         min(max(PuffsPerPiece - max(Pieces - FullDensityPieces, 0) / 6, MinPuffsPerPiece), PuffsPerPiece)
     }
 
+    /// How many puffs the burst holds.
     var PuffCount: Int { Puffs.count }
 
     /// `Pieces` are where each piece stood, its color (sRGB) and the way out of its face. `Up` is the way the smoke rises.
+    ///
+    /// - Parameters:
+    ///   - Pieces: The position, color and way out of each piece.
+    ///   - RemovalSpeed: A multiplier for how fast removed pieces leave.
+    ///   - Up: The direction smoke drifts.
     init?(Pieces: [(Position: SIMD3<Float>, Color: SIMD3<Float>, Out: SIMD3<Float>)], RemovalSpeed: Float, Up: SIMD3<Float>) {
         if Pieces.isEmpty { return nil }
         Life = max(Self.DissipationTime / max(RemovalSpeed, 0.1), 0.05)
@@ -66,16 +90,23 @@ final class SmokeBurst {
     }
 
     /// How opaque the smoke is `Progress` of the way through its life: it fades in quickly, then thins out smoothly to nothing.
+    ///
+    /// - Parameter Progress: How far through its life the burst is, from 0 to 1.
     static func OpacityAt(_ Progress: Float) -> Float {
         min(max(Progress / FadeInShare, 0), 1) * pow(1 - min(max(Progress, 0), 1), 1.5) * Opacity
     }
 
     /// How far a puff has swelled and risen: quick at first, then settling.
+    ///
+    /// - Parameter Progress: How far through its life the burst is, from 0 to 1.
     static func SpreadAt(_ Progress: Float) -> Float {
         let Left = 1 - min(max(Progress, 0), 1)
         return 1 - Left * Left
     }
 
+    /// Adds the puffs to `List`.
+    ///
+    /// - Parameter List: The render list to add to.
     func Draw(Into List: inout RenderList) {
         let Progress = min(max(Age / Life, 0), 1)
         let Strength = Self.OpacityAt(Progress)

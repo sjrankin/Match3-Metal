@@ -1,8 +1,18 @@
+//
+//  DifficultySettingsSection.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import SwiftUI
 
 struct DifficultySettingsSection: View {
+    /// The game being set up.
     let Controller: GameController
 
+    /// The buttons for testing difficulty and copying level files.
     var body: some View {
         Section {
             LabeledContent("Test every level 30 times") {

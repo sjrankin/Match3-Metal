@@ -1,3 +1,11 @@
+//
+//  GameController+Games.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import simd
 
 /// Starting, playing and winning games.
@@ -37,7 +45,7 @@ extension GameController {
         let Size = Chosen?.Size ?? Dimensions2D
         Session.Start(Mode: PlayMode, Level: .Default(Is3D: Is3D, Size: Is3D ? Dimensions3D : SIMD3(Size.x, Size.y, 0)))
         if Is3D {
-            Board3D.NewGame(Width: Dimensions3D.x, Height: Dimensions3D.y, Depth: Dimensions3D.z, Colors: Colors)
+            Board3D.NewGame(Width: Dimensions3D.x, Height: Dimensions3D.y, Depth: Dimensions3D.z, Colors: Colors, IsPlus: Kind == .Plus)
         } else {
             Board2D.NewGame(Width: Size.x, Height: Size.y, Colors: Colors, Blockers: Blockers, Gaps: Chosen?.Gaps ?? [])
         }
@@ -45,6 +53,8 @@ extension GameController {
 
     /// The piece shape and removal effect a game is played with: the level's own, if it names one and the player has not turned
     /// on the override for it, else the player's choice. Nothing here is saved.
+    ///
+    /// - Parameter Level: The level being started, or nil.
     func ApplyLevelLook(_ Level: LevelDefinition?) {
         var Look = Shape
         if let Named = Level?.Shape, !OverrideShape { Look = Named }
@@ -57,20 +67,23 @@ extension GameController {
         Board3D.RemovalEffect = Leaving
     }
 
-    /// Switches between the 2D board and the 3D cube. The board left behind goes (with whatever was flying off it), and the other
-    /// starts a new game with its own size.
-    func SwitchBoardType(To3D: Bool) {
-        if To3D == Is3D { return }
+    /// Switches between the kinds of board. The board left behind goes (with whatever was flying off it), and the new one
+    /// starts a new game with its own size. The cube and the plus share their sizes.
+    ///
+    /// - Parameter NewKind: The kind of board wanted.
+    func SwitchBoardType(To NewKind: BoardType) {
+        if NewKind == Kind { return }
         Attract = false
-        if To3D { ClearLevel() }
+        if NewKind != .Flat { ClearLevel() }
         Board.Flyers.Reset()
-        Is3D = To3D
+        Kind = NewKind
         Board.SetBlockShape(Styles.CurrentShape)
-        Store.SaveGameValue(Is3D ? 1 : 0, .BoardType)
+        Store.SaveGameValue(Kind.rawValue, .BoardType)
         ShowBoardType()
         StartGame()
     }
 
+    /// Goes back to playing the board set up in Settings instead of a level.
     func ClearLevel() {
         LevelIndex = -1
     }
@@ -85,16 +98,21 @@ extension GameController {
     }
 
     /// Plays level `Index` (-1 is "no level": the Settings board). Levels are 2D, so this switches to the 2D board.
+    ///
+    /// - Parameter Index: The level's index, or -1 for the Settings board.
     func SelectLevel(_ Index: Int) {
         LevelIndex = Index
         Attract = false
         if LevelIndex >= 0 && Is3D {
-            SwitchBoardType(To3D: false)
+            SwitchBoardType(To: .Flat)
         } else {
             StartGame()
         }
     }
 
+    /// Changes the play mode and starts a new game.
+    ///
+    /// - Parameter Mode: The play mode wanted.
     func SelectPlayMode(_ Mode: GameMode) {
         PlayMode = Mode
         Store.SaveGameValue(Mode.rawValue, .PlayMode)
@@ -103,6 +121,8 @@ extension GameController {
     }
 
     /// Settings > Board > Layout: the 2D board plays the layout (0 is the plain rectangle) in a new game.
+    ///
+    /// - Parameter Index: The layout's index, or 0 for the plain rectangle.
     func SelectLayout(_ Index: Int) {
         Layout = Index
         Store.SaveGameValue(Index, .BoardLayout)
@@ -138,10 +158,14 @@ extension GameController {
         SetBoard()
     }
 
+    /// The Play button: starts the level to resume.
     func Play() {
         SelectLevel(Levels.Count > 0 ? min(ResumeLevel, Levels.Count - 1) : -1)
     }
 
+    /// Reacts to a game being won or lost.
+    ///
+    /// - Parameter State: The session's new state.
     func OnSessionState(_ State: GameSession.State) {
         if State == .Won {
             WinSequence()
@@ -151,6 +175,8 @@ extension GameController {
     }
 
     /// "Replay? Yes" plays the same level again; "No" goes back to Attract Mode, which comes back to this level.
+    ///
+    /// - Parameter Yes: Whether the player chose to play again.
     func AnswerReplay(_ Yes: Bool) {
         ReplayPromptVisible = false
         if Yes {
@@ -166,6 +192,11 @@ extension GameController {
     }
 
     /// Runs `Then` once `Ready` is true (or after 12 seconds), unless a new game began meanwhile.
+    ///
+    /// - Parameters:
+    ///   - Id: The game the wait belongs to.
+    ///   - Ready: Answers whether the board is ready.
+    ///   - Then: What to do then.
     private func WaitForBoard(_ Id: Int, Ready: @escaping () -> Bool, Then: @escaping () -> Void) {
         Timers.Wait(Timeout: 12, Ready: Ready) { [weak self] in
             guard let self, Id == SequenceId else { return }
@@ -174,6 +205,10 @@ extension GameController {
     }
 
     /// Shatters the board, then runs `Then` once the shards have settled.
+    ///
+    /// - Parameters:
+    ///   - Id: The game the wait belongs to.
+    ///   - Then: What to do after the explosion.
     private func ExplodeThen(_ Id: Int, _ Then: @escaping () -> Void) {
         Board.ExplodeAll()
         Timers.After(0.02) { [weak self] in

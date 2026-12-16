@@ -1,9 +1,19 @@
+//
+//  SettingsOverlayView.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import SwiftUI
 
 /// The Settings window: a dimmed backdrop (a tap on it closes the window) with a centered panel of settings in groups.
 struct SettingsOverlayView: View {
+    /// The game being set up.
     let Controller: GameController
 
+    /// The dimmed backdrop and the Settings form.
     var body: some View {
         ZStack {
             Button {

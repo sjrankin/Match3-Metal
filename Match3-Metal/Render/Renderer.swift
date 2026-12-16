@@ -1,3 +1,10 @@
+//
+//  Renderer.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//
+
 import CoreGraphics
 import Foundation
 import Metal
@@ -14,6 +21,7 @@ final class Renderer {
     /// The clear color behind everything with the plain background (sRGB).
     private static let PlainColor = SIMD3<Float>(0.42, 0.42, 0.44)
 
+    /// The GPU everything is drawn with.
     let Device: MTLDevice
     private let Queue: MTLCommandQueue
     private let Pipelines: PipelineSet
@@ -34,6 +42,7 @@ final class Renderer {
     /// Set to have the next frame's image handed back.
     var Capture: ((CGImage) -> Void)?
 
+    /// A renderer on the system's GPU, or nil if Metal is unavailable.
     init?() {
         guard let Device = MTLCreateSystemDefaultDevice(), let Queue = Device.makeCommandQueue() else { return nil }
         do {
@@ -49,6 +58,15 @@ final class Renderer {
 
     // MARK: Resources
 
+    /// A new texture for drawing into.
+    ///
+    /// - Parameters:
+    ///   - Format: The pixel format.
+    ///   - Width: The width in pixels.
+    ///   - Height: The height in pixels.
+    ///   - Usage: What the texture is used for.
+    ///   - Samples: Samples per pixel.
+    ///   - Memoryless: Whether it needs to live only during a pass.
     private func MakeTexture(_ Format: MTLPixelFormat, _ Width: Int, _ Height: Int, Usage: MTLTextureUsage,
                              Samples: Int = 1, Memoryless: Bool = false) -> MTLTexture? {
         let Description = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Format, width: Width, height: Height, mipmapped: false)
@@ -61,6 +79,11 @@ final class Renderer {
         return Device.makeTexture(descriptor: Description)
     }
 
+    /// Recreates the drawing textures when the view's size changes.
+    ///
+    /// - Parameters:
+    ///   - Width: The new width in pixels.
+    ///   - Height: The new height in pixels.
     private func Resize(Width: Int, Height: Int) {
         if Resolved?.width == Width && Resolved?.height == Height { return }
         Color = MakeTexture(PipelineSet.SceneFormat, Width, Height, Usage: .renderTarget, Samples: PipelineSet.Samples, Memoryless: true)
@@ -71,6 +94,9 @@ final class Renderer {
         }
     }
 
+    /// The GPU buffers for a mesh, built the first time it is needed.
+    ///
+    /// - Parameter Key: The shape wanted.
     private func Mesh(_ Key: MeshKey) -> (Vertices: MTLBuffer, Indices: MTLBuffer, Count: Int)? {
         if let Found = Meshes[Key] { return Found }
         let Built = MeshBuilder(Key)
@@ -84,6 +110,8 @@ final class Renderer {
     }
 
     /// Copies a frame's data into this frame's buffer, returning where it went.
+    ///
+    /// - Parameter Items: The values to copy to the GPU.
     private func Store<Element>(_ Items: [Element]) -> (Buffer: MTLBuffer, Offset: Int)? {
         let Length = Items.count * MemoryLayout<Element>.stride
         guard Length > 0 else { return nil }
@@ -106,6 +134,12 @@ final class Renderer {
 
     // MARK: Drawing
 
+    /// Draws every instance of one mesh.
+    ///
+    /// - Parameters:
+    ///   - Key: The mesh to draw.
+    ///   - Instances: One entry for each copy.
+    ///   - Encoder: The render pass being recorded.
     private func DrawMesh(_ Key: MeshKey, _ Instances: [MeshInstance], _ Encoder: MTLRenderCommandEncoder) {
         guard let Mesh = Mesh(Key), let Data = Store(Instances) else { return }
         Encoder.setVertexBuffer(Mesh.Vertices, offset: 0, index: 0)
@@ -114,12 +148,22 @@ final class Renderer {
                                       indexBufferOffset: 0, instanceCount: Instances.count)
     }
 
+    /// Draws a set of sprites.
+    ///
+    /// - Parameters:
+    ///   - Sprites: The sprites to draw.
+    ///   - Encoder: The render pass being recorded.
     private func DrawSprites(_ Sprites: [SpriteInstance], _ Encoder: MTLRenderCommandEncoder) {
         guard let Data = Store(Sprites) else { return }
         Encoder.setVertexBuffer(Data.Buffer, offset: Data.Offset, index: 0)
         Encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: Sprites.count)
     }
 
+    /// Draws the ribbon batches.
+    ///
+    /// - Parameters:
+    ///   - Batches: The ribbon batches to draw.
+    ///   - Encoder: The render pass being recorded.
     private func DrawRibbons(_ Batches: [RibbonBatch], _ Encoder: MTLRenderCommandEncoder) {
         for Batch in Batches {
             guard let Data = Store(Batch.Vertices) else { continue }
@@ -130,6 +174,12 @@ final class Renderer {
         }
     }
 
+    /// The values every shader needs for this frame.
+    ///
+    /// - Parameters:
+    ///   - Scene: The camera, light and background.
+    ///   - Aspect: The view's width over its height.
+    ///   - LightCount: How many point lights there are.
     private func Uniforms(_ Scene: SceneState, Aspect: Float, LightCount: Int) -> FrameUniforms {
         let View = simd_float4x4.LookAt(Eye: Scene.Eye, Target: Scene.Target)
         let Projection = simd_float4x4.Perspective(FovY: Scene.VerticalFieldOfView(Aspect: Aspect), Aspect: Aspect, Near: 0.1, Far: 500)
@@ -153,6 +203,12 @@ final class Renderer {
             Params: [Glossy && !Scene.DarkSides ? 1 : 0, Float(Scene.Background.rawValue), Aspect, Float(LightCount)])
     }
 
+    /// Draws the shadow map from the sun.
+    ///
+    /// - Parameters:
+    ///   - List: What to draw.
+    ///   - Frame: The frame's shader values.
+    ///   - Commands: The command buffer being recorded.
     private func DrawShadows(_ List: RenderList, _ Frame: inout FrameUniforms, _ Commands: MTLCommandBuffer) {
         let Pass = MTLRenderPassDescriptor()
         Pass.depthAttachment.texture = ShadowMap
@@ -173,6 +229,13 @@ final class Renderer {
         Encoder.endEncoding()
     }
 
+    /// Draws the background, floor, pieces and effects.
+    ///
+    /// - Parameters:
+    ///   - List: What to draw.
+    ///   - Scene: The camera, light and background.
+    ///   - Frame: The frame's shader values.
+    ///   - Commands: The command buffer being recorded.
     private func DrawScene(_ List: RenderList, _ Scene: SceneState, _ Frame: inout FrameUniforms, _ Commands: MTLCommandBuffer) {
         let Pass = MTLRenderPassDescriptor()
         let Plain = Self.PlainColor.Linear
@@ -274,6 +337,13 @@ final class Renderer {
         Encoder.endEncoding()
     }
 
+    /// Runs one full-screen drawing pass into `Target`.
+    ///
+    /// - Parameters:
+    ///   - Commands: The command buffer being recorded.
+    ///   - Target: The texture to draw into.
+    ///   - Load: What to do with its old contents.
+    ///   - Body: Records the drawing.
     private func ScreenPass(_ Commands: MTLCommandBuffer, Into Target: MTLTexture, Load: MTLLoadAction,
                             _ Body: (MTLRenderCommandEncoder) -> Void) {
         let Pass = MTLRenderPassDescriptor()
@@ -286,6 +356,9 @@ final class Renderer {
         Encoder.endEncoding()
     }
 
+    /// Blurs the bright parts of the scene into the bloom textures.
+    ///
+    /// - Parameter Commands: The command buffer being recorded.
     private func DrawBloom(_ Commands: MTLCommandBuffer) {
         var Source = Resolved
         for (Level, Target) in Bloom.enumerated() {
@@ -305,6 +378,12 @@ final class Renderer {
         }
     }
 
+    /// Draws one frame into the layer.
+    ///
+    /// - Parameters:
+    ///   - List: What to draw.
+    ///   - Scene: The camera, light and background.
+    ///   - Layer: The layer to show it in.
     func Draw(_ List: RenderList, Scene: SceneState, Into Layer: CAMetalLayer) {
         let Width = Int(Layer.drawableSize.width)
         let Height = Int(Layer.drawableSize.height)
@@ -336,6 +415,12 @@ final class Renderer {
         Commands.commit()
     }
 
+    /// Copies the finished picture back and hands it to `Handler`.
+    ///
+    /// - Parameters:
+    ///   - Source: The texture to copy.
+    ///   - Commands: The command buffer being recorded.
+    ///   - Handler: Receives the image.
     private func CopyImage(_ Source: MTLTexture, _ Commands: MTLCommandBuffer, _ Handler: @escaping (CGImage) -> Void) {
         let Width = Source.width
         let Height = Source.height
@@ -352,6 +437,12 @@ final class Renderer {
 
 extension MTLCommandBuffer {
     /// Hands the pixels of a BGRA buffer to `Handler` as an image, on the main actor, once these commands have run.
+    ///
+    /// - Parameters:
+    ///   - Buffer: The copied pixels.
+    ///   - Width: The width in pixels.
+    ///   - Height: The height in pixels.
+    ///   - Handler: Receives the image.
     fileprivate func DeliverImage(_ Buffer: MTLBuffer, Width: Int, Height: Int,
                                                     _ Handler: @escaping (CGImage) -> Void) {
         let Box = CaptureBox(Buffer: Buffer, Width: Width, Height: Height, Handler: Handler)
@@ -368,6 +459,13 @@ final class CaptureBox: @unchecked Sendable {
     private let Height: Int
     private let Handler: (CGImage) -> Void
 
+    /// A pending copy of a picture of this size.
+    ///
+    /// - Parameters:
+    ///   - Buffer: The copied pixels.
+    ///   - Width: The width in pixels.
+    ///   - Height: The height in pixels.
+    ///   - Handler: Receives the image.
     init(Buffer: MTLBuffer, Width: Int, Height: Int, Handler: @escaping (CGImage) -> Void) {
         self.Buffer = Buffer
         self.Width = Width
@@ -375,6 +473,7 @@ final class CaptureBox: @unchecked Sendable {
         self.Handler = Handler
     }
 
+    /// Turns the copied bytes into an image and passes it on.
     func Deliver() {
         let Data = Foundation.Data(bytes: Buffer.contents(), count: Width * Height * 4)
         let Info = CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)

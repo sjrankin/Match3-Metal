@@ -1,3 +1,11 @@
+//
+//  BoardScene.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import simd
 
 /// What the 2D board and the cube share: the pieces as drawn, how the board is turned, removal effects, shuffles, the veil and the
@@ -5,7 +13,9 @@ import simd
 ///
 /// The board sits at `Center` and turns about it.
 class BoardScene: StaticCollider {
+    /// Seconds the longest fall takes when the board refills.
     static let FallDuration: Float = 0.35
+    /// Seconds pieces take to fly to their new places in a shuffle.
     static let ShuffleDuration = 0.7
     /// How long lightning crackles across a group before its pieces fly out.
     static let LightningLead = 0.2
@@ -13,63 +23,89 @@ class BoardScene: StaticCollider {
     static let ShuffleLift: Float = 2
     /// How far the board is turned about the vertical while the Malicious "turn and lock" setting is on.
     static let LockedYaw: Float = .pi / 4
+    /// How far Auto Rotate tips the board forward and back, in radians.
     static let AutoTiltSwing: Float = 0.55
+    /// How fast that tipping swings.
     static let AutoTiltRate: Float = 0.45
 
+    /// The shared piece shapes and colors.
     let Styles: Looks
+    /// The pieces that have been removed and are flying, falling or bursting.
     let Flyers: FlyerSystem
+    /// Runs this board's tweens and delayed actions.
     let Anim = Animator()
 
     // Events.
+    /// Called with the new score when it changes.
     var OnScoreChanged: (Int) -> Void = { _ in }
     /// A tap removed a group of `Size` pieces of color `Kind`.
     var OnGroupRemoved: (_ Kind: Int, _ Size: Int) -> Void = { _, _ in }
     /// Pieces were removed because their countdown reached 0; not a turn.
     var OnPiecesExpired: (_ Kind: Int, _ Size: Int) -> Void = { _, _ in }
+    /// Called after a new board has been built.
     var OnBoardRebuilt: () -> Void = {}
     /// Attract Mode only: after a drop no group of three or more is left to remove.
     var OnNoPlayableGroups: () -> Void = {}
 
     // Settings.
+    /// A multiplier for how fast removed pieces leave.
     var RemovalSpeed: Float = 1 {
         didSet { Flyers.RemovalSpeed = RemovalSpeed }
     }
+    /// How removed pieces leave.
     var RemovalEffect: RemovalEffect = .FlyAway
     /// How the whole board is blown apart when a game ends.
     var GameOverEffect: GameOverEffect = .Explosion
+    /// Whether lightning crackles over a group before it is removed.
     var LightningEnabled = true
+    /// Whether Blocker lights zap their neighbors.
     var BlockerZapsEnabled = true
+    /// Whether the board keeps turning by itself.
     var AutoRotate = false
+    /// Whether Attract Mode is playing this board.
     var AttractActive = false
+    /// Whether the board is held at the Malicious angle.
     var TurnLocked = false
 
+    /// The camera as it is this frame.
     var Camera = CameraState()
+    /// Where the board's middle is in the world.
     var Center = SIMD3<Float>.zero
+    /// Turn about the vertical axis, in radians.
     var Yaw: Float = 0
+    /// Tip about the X axis, in radians.
     var Tilt: Float = 0
+    /// Turn about the Z axis, in radians.
     var Roll: Float = 0
     private var AutoClock: Float = 0
 
     /// True while "No More Moves, Reshuffling" is to be shown.
     var NoMovesNotice = false
+    /// True while a move is being played out, so taps are ignored.
     var Busy = false
     /// Set while the game is not being played (a level won or lost): taps, shuffles and Attract Mode moves do nothing.
     var InputLocked = false
     /// Counts new games, so something waiting (the lightning) can tell the board it was waiting on has gone.
     var GameNumber = 0
 
+    /// The standing pieces, by piece id.
     var PieceNodes: [Int: PieceNode] = [:]
     /// Pieces taken off the model but still in place while lightning plays over them.
     var Waiting: [PieceNode] = []
+    /// Ids of the pieces now moving.
     var MovingIds: Set<Int> = []
     private var JoinsQueued = false
+    /// True while the refill waits for removed pieces to get out of the way.
     var WaitingForVacate = false
     private var VacateClock: Float = 0
+    /// How many piece tweens are still running.
     var PendingTweens = 0
     private var PendingShuffles = 0
     /// How many in-place removal effects (and flying Blockers) are still playing; a refill waits for them.
     var InPlaceActive = 0
+    /// Removed pieces playing an effect where they stood.
     var Dying: [DyingPiece] = []
+    /// The lightning bolts now on the board.
     var Bolts: [LightningEffect] = []
     /// Cells pieces were just removed from (board space), solid until the refill starts so nothing falls back through them.
     var OriginBlockers: [SIMD3<Float>] = []
@@ -78,6 +114,9 @@ class BoardScene: StaticCollider {
     private(set) var VeilKind = -1
     private var Veils: [Veil] = []
 
+    /// Creates an empty board drawn with `Styles`.
+    ///
+    /// - Parameter Styles: The piece shapes and colors to draw with.
     init(Styles: Looks) {
         self.Styles = Styles
         Flyers = FlyerSystem(Styles: Styles)
@@ -85,29 +124,43 @@ class BoardScene: StaticCollider {
 
     // MARK: Placement
 
+    /// The board's orientation, from yaw, tilt and roll.
     var Rotation: simd_quatf {
         simd_quatf(angle: Yaw, axis: [0, 1, 0]) * simd_quatf(angle: Tilt, axis: [1, 0, 0]) * simd_quatf(angle: Roll, axis: [0, 0, 1])
     }
 
+    /// The board-to-world transform.
     var Matrix: simd_float4x4 {
         simd_float4x4(Position: Center, Rotation: Rotation)
     }
 
     /// A world-space ray in the board's own space.
+    ///
+    /// - Parameters:
+    ///   - Origin: The ray's start, in world space.
+    ///   - Direction: The ray's direction, in world space.
     func LocalRay(Origin: SIMD3<Float>, Direction: SIMD3<Float>) -> (Origin: SIMD3<Float>, Direction: SIMD3<Float>) {
         let Back = Rotation.inverse
         return (Back.act(Origin - Center), Back.act(Direction))
     }
 
     /// The middle of a piece, in world space.
+    ///
+    /// - Parameter Node: The piece whose position is wanted.
     func WorldPosition(_ Node: PieceNode) -> SIMD3<Float> {
         Matrix.TransformPoint(Node.Position)
     }
 
     // MARK: Turning the board
 
+    /// How fast Auto Rotate turns the board, in radians a second.
     var AutoYawRate: Float { 0.3 }
 
+    /// Turns the board by these angles, unless it is locked.
+    ///
+    /// - Parameters:
+    ///   - DeltaYaw: The change of yaw, in radians.
+    ///   - DeltaTilt: The change of tilt, in radians.
     func RotateBy(DeltaYaw: Float, DeltaTilt: Float) {
         if TurnLocked { return }
         Yaw = (Yaw + DeltaYaw).WrappedAngle
@@ -115,6 +168,10 @@ class BoardScene: StaticCollider {
     }
 
     /// Turns back to `TargetYaw`, `TargetTilt` and no roll, the short way round.
+    ///
+    /// - Parameters:
+    ///   - TargetYaw: The yaw to end at, in radians.
+    ///   - TargetTilt: The tilt to end at, in radians.
     func TurnTo(Yaw TargetYaw: Float, Tilt TargetTilt: Float) {
         Yaw = Yaw.WrappedAngle
         Tilt = Tilt.WrappedAngle
@@ -135,6 +192,8 @@ class BoardScene: StaticCollider {
     }
 
     /// Malicious: turns the board to `LockedYaw` and keeps it there (or lets the player turn it again).
+    ///
+    /// - Parameter On: Whether to lock the board at the Malicious angle.
     func SetTurnLocked(_ On: Bool) {
         TurnLocked = On
         if On { Recenter() }
@@ -142,6 +201,9 @@ class BoardScene: StaticCollider {
 
     // MARK: Per frame
 
+    /// Advances everything on the board by `Delta` seconds.
+    ///
+    /// - Parameter Delta: Seconds since the last step.
     func Tick(_ Delta: Float) {
         Anim.Tick(Double(Delta))
         if AutoRotate && !TurnLocked {
@@ -182,6 +244,7 @@ class BoardScene: StaticCollider {
         RemovalEffect == .Explode ? FlyerSystem.ExplodeVacateTimeout : FlyerSystem.VacateTimeout
     }
 
+    /// Begins waiting for removed pieces to clear their cells before refilling.
     func StartVacating() {
         WaitingForVacate = true
         VacateClock = 0
@@ -210,6 +273,11 @@ class BoardScene: StaticCollider {
         GameNumber += 1
     }
 
+    /// Creates the node for `Piece` at a board-space position and remembers it.
+    ///
+    /// - Parameters:
+    ///   - Piece: The piece the node stands for.
+    ///   - Position: Where to put it, in board space.
     func AddPieceNode(_ Piece: PieceData, At Position: SIMD3<Float>) -> PieceNode {
         let Node = PieceNode(Piece: Piece, Position: Position)
         PieceNodes[Piece.Id] = Node
@@ -222,6 +290,8 @@ class BoardScene: StaticCollider {
     }
 
     /// Changes the shape of every piece on the board and of every piece dealt from now on.
+    ///
+    /// - Parameter Shape: The new shape.
     func SetBlockShape(_ Shape: BlockShape) {
         ClearHint()
         Styles.CurrentShape = Shape
@@ -231,6 +301,13 @@ class BoardScene: StaticCollider {
     // MARK: Moving pieces
 
     /// Walks a piece through `Points` at `Speed` (cells per second); a new one grows as it goes.
+    ///
+    /// - Parameters:
+    ///   - Node: The node to move.
+    ///   - Points: The board-space points it passes through.
+    ///   - Speed: Units it covers a second.
+    ///   - IsNew: Whether it has just been created and should grow in.
+    ///   - MinimumTime: The least seconds the move may take.
     func Walk(_ Node: PieceNode, Points: [SIMD3<Float>], Speed: Float, IsNew: Bool, MinimumTime: Float = 0) {
         var Lengths: [Float] = [0]
         for Index in Points.indices.dropFirst() {
@@ -257,6 +334,9 @@ class BoardScene: StaticCollider {
         })
     }
 
+    /// Notes that piece `Id` has arrived, and finishes the drop once all have.
+    ///
+    /// - Parameter Id: The id of the piece that arrived.
     private func OnMoveFinished(_ Id: Int) {
         MovingIds.remove(Id)
         RequestJoins()
@@ -267,6 +347,7 @@ class BoardScene: StaticCollider {
         }
     }
 
+    /// Ends a refill: play carries on, or the board deals with having no moves.
     func FinishDrop() {
         if HasPlayableGroup {
             Busy = false
@@ -293,6 +374,8 @@ class BoardScene: StaticCollider {
     }
 
     /// Every piece flies to its new cell in an arc (toward `Lift`), turning once on the way and landing upright.
+    ///
+    /// - Parameter Flights: Each moving piece: its id, its start and end, and the way it lifts off the board on the way.
     func AnimateShuffle(_ Flights: [(Id: Int, From: SIMD3<Float>, To: SIMD3<Float>, Lift: SIMD3<Float>)]) {
         PendingShuffles = 0
         // Every shuffling piece lets go of its joins while it flies.
@@ -318,6 +401,7 @@ class BoardScene: StaticCollider {
         }
     }
 
+    /// Notes that a shuffled piece has landed, and ends the shuffle once all have.
     private func OnShuffleLanded() {
         PendingShuffles -= 1
         if PendingShuffles <= 0 {
@@ -343,6 +427,12 @@ class BoardScene: StaticCollider {
 
     /// Lightning arcs across the pieces about to leave, while they are still in place, then `Then` runs. `Lift` moves each end of
     /// a bolt off its piece.
+    ///
+    /// - Parameters:
+    ///   - Leaving: The removed pieces, each with the way out of the board.
+    ///   - DepthTest: Whether the lightning hides behind solid things.
+    ///   - Lift: How far the bolt ends stand off the pieces.
+    ///   - Then: What to do once the lightning is over.
     func CrackleThen(_ Leaving: [(Node: PieceNode, Out: SIMD3<Float>)], DepthTest: Bool, Lift: Float, _ Then: @escaping () -> Void) {
         guard LightningEnabled, let First = Leaving.first else {
             Then()
@@ -362,6 +452,10 @@ class BoardScene: StaticCollider {
     }
 
     /// Sends off a removed piece with the chosen effect. `Basis` carries a Fly Away pop out of the face it was on.
+    ///
+    /// - Parameters:
+    ///   - Node: The removed piece.
+    ///   - Basis: The launch directions: its Z axis is the way out.
     func SendOff(_ Node: PieceNode, Basis: simd_float3x3) {
         switch RemovalEffect {
         case .Disappear:
@@ -388,6 +482,8 @@ class BoardScene: StaticCollider {
     }
 
     /// A puff of smoke where each piece stood. `Out` is the way out of its face (world space).
+    ///
+    /// - Parameter Pieces: The removed pieces, each with the way out of the board.
     func Smoke(_ Pieces: [(Node: PieceNode, Out: SIMD3<Float>)]) {
         let Puffs = Pieces.map { (Position: WorldPosition($0.Node), Color: Styles.Shown[$0.Node.Kind], Out: $0.Out) }
         if let Burst = SmokeBurst(Pieces: Puffs, RemovalSpeed: RemovalSpeed, Up: SmokeUp) {
@@ -398,12 +494,15 @@ class BoardScene: StaticCollider {
     // MARK: The veil
 
     /// Malicious: lowers a colored filter in front of the pieces that blacks out every piece of color `Kind`.
+    ///
+    /// - Parameter Kind: The color group the veil lets through.
     func VeilOn(_ Kind: Int) {
         VeilOff()
         VeilKind = Kind
         Veils.append(Veil(Hidden: Styles.Shown[Kind]))
     }
 
+    /// Lifts the Malicious color veil.
     func VeilOff() {
         VeilKind = -1
         for Sheet in Veils {
@@ -411,6 +510,11 @@ class BoardScene: StaticCollider {
         }
     }
 
+    /// Draws one veil sheet shaped to this board.
+    ///
+    /// - Parameters:
+    ///   - Sheet: The veil to draw.
+    ///   - List: The render list to add to.
     func DrawVeil(_ Sheet: Veil, Into List: inout RenderList) {}
 
     // MARK: Collision
@@ -422,15 +526,22 @@ class BoardScene: StaticCollider {
     /// How far from the board's middle, along its own axes, anything that could touch it can be.
     var LocalReach: SIMD3<Float> { .zero }
 
+    /// Goes up whenever the standing pieces change, so resting fragments know to wake.
     private(set) var CollisionEpoch = 0
     private var LastTurn = SIMD4<Float>.zero
     private var LastCenter = SIMD3<Float>.zero
 
+    /// Records that the standing pieces have changed.
     func BumpCollisionEpoch() {
         CollisionEpoch += 1
     }
 
 
+    /// Whether a moving piece is within `Margin` of a world-space point.
+    ///
+    /// - Parameters:
+    ///   - Point: A position in world space.
+    ///   - Margin: How near a moving piece has to be.
     func MovesNear(_ Point: SIMD3<Float>, Margin: Float) -> Bool {
         let Reach = Looks.BlockSize / 2 + Margin
         return MovingCenters.contains { Center in
@@ -439,6 +550,7 @@ class BoardScene: StaticCollider {
         }
     }
 
+    /// Gets ready for this step's collision tests.
     func PrepareCollision() {
         let Turn = Rotation
         if Turn.vector != LastTurn || Center != LastCenter {
@@ -451,12 +563,22 @@ class BoardScene: StaticCollider {
     }
 
 
+    /// Whether a world-space point is close enough to the board to be worth testing.
+    ///
+    /// - Parameters:
+    ///   - Point: A position in world space.
+    ///   - Margin: Extra room allowed around the board.
     func MayReach(_ Point: SIMD3<Float>, Margin: Float) -> Bool {
         let Local = simd_abs(BackRotation.act(Point - Center))
         return simd_reduce_min(LocalReach + SIMD3(repeating: Margin) - Local) >= 0
     }
 
 
+    /// How a ball at a world-space point overlaps the board, if it does.
+    ///
+    /// - Parameters:
+    ///   - Point: The ball's center, in world space.
+    ///   - Radius: The ball's radius.
     func Penetration(_ Point: SIMD3<Float>, Radius: Float) -> Contact? {
         let Local = BackRotation.act(Point - Center)
         guard let Hit = LocalPenetration(Local, Radius: Radius) else { return nil }
@@ -465,6 +587,10 @@ class BoardScene: StaticCollider {
 
     /// The overlap with a piece that is sliding or falling right now, where it is. Without this a piece moving into a cell closes over
     /// a fragment lying there, and the fragment is left sunk in the board.
+    ///
+    /// - Parameters:
+    ///   - Point: The ball's center, in board space.
+    ///   - Radius: The ball's radius.
     func MovingContact(_ Point: SIMD3<Float>, Radius: Float) -> Contact? {
         let Reach = Looks.BlockSize / 2 + Radius
         for Center in MovingCenters {
@@ -476,6 +602,10 @@ class BoardScene: StaticCollider {
     }
 
     /// The overlap with one standing piece, by the current shape.
+    ///
+    /// - Parameters:
+    ///   - Offset: The ball's center relative to the piece's center.
+    ///   - Radius: The ball's radius.
     func PieceContact(_ Offset: SIMD3<Float>, Radius: Float) -> Contact? {
         let Half = Looks.BlockSize / 2
         switch Styles.CurrentShape {
@@ -488,6 +618,9 @@ class BoardScene: StaticCollider {
 
     // MARK: Drawing
 
+    /// Adds the board, its effects and its flying pieces to `List`.
+    ///
+    /// - Parameter List: The render list to add to.
     func Draw(Into List: inout RenderList) {
         let Board = Matrix
         for Node in PieceNodes.values {
@@ -508,6 +641,12 @@ class BoardScene: StaticCollider {
         }
     }
 
+    /// Adds one standing piece, with its joins, hint and countdown number.
+    ///
+    /// - Parameters:
+    ///   - Node: The piece to draw.
+    ///   - Board: The board-to-world transform.
+    ///   - List: The render list to add to.
     private func DrawNode(_ Node: PieceNode, Board: simd_float4x4, Into List: inout RenderList) {
         let Model = Board * Node.LocalMatrix
         Styles.Draw(Kind: Node.Kind, Model: Model, JoinMask: Node.JoinMask, BridgeBits: OwnedBridges,
@@ -519,22 +658,71 @@ class BoardScene: StaticCollider {
 
     // MARK: Supplied by each kind of board
 
+    /// Whether any group is large enough to remove.
     var HasPlayableGroup: Bool { true }
     /// The join directions a piece draws the bridge for.
     var OwnedBridges: Int { 0 }
     /// The way smoke rises: against the way pieces fall.
     var SmokeUp: SIMD3<Float> { [0, 1, 0] }
     /// How far the camera should stand back to see the whole board, and where it should look.
+    /// Board-space corners of what the camera has to keep in view.
+    var FrameCorners: [SIMD3<Float>] { [] }
+
+    /// What the camera has to keep in view, relative to `Center`: everywhere those corners can be as the board as it now stands
+    /// circles its upright axis - so a board that turns stays in view however it is spun.
+    var FramePoints: [SIMD3<Float>] {
+        FrameCorners.flatMap { Corner in
+            let Point = Rotation.act(Corner)
+            let Reach = hypot(Point.x, Point.z)
+            return (0..<36).map { Step in
+                let Angle = Float(Step) * .pi / 18
+                return SIMD3(Reach * sin(Angle), Point.y, Reach * cos(Angle))
+            }
+        }
+    }
+
+    /// The eight corners of a box about the origin.
+    ///
+    /// - Parameter Half: Half the box's size along each axis.
+    func BoxCorners(_ Half: SIMD3<Float>) -> [SIMD3<Float>] {
+        (0..<8).map { Index in
+            Half * SIMD3(Index & 1 == 0 ? -1 : 1, Index & 2 == 0 ? -1 : 1, Index & 4 == 0 ? -1 : 1)
+        }
+    }
+
+    /// How far back the camera stands where the view's shape is not considered.
     var FrameDistance: Float { 25 }
+    /// Where the camera looks on this board.
     var FrameMiddle: SIMD3<Float> { Center }
 
+    /// Refills the cells left empty by a removal.
     func StartDrop() {}
+    /// Makes moves possible again on a board that has none.
     func Recover() {}
+    /// Updates which neighboring pieces are drawn joined.
     func UpdateJoins() {}
+    /// Takes away any hint.
     func ClearHint() {}
+    /// Plays one Attract Mode move.
     func AttractStep() {}
+    /// Blows up every piece on the board.
     func ExplodeAll() {}
+    /// Handles a tap along a world-space ray.
+    ///
+    /// - Parameters:
+    ///   - Origin: The ray's start, in world space.
+    ///   - Direction: The ray's direction, in world space.
     func HandleTap(Origin: SIMD3<Float>, Direction: SIMD3<Float>) {}
+    /// Whether a world-space ray meets the board.
+    ///
+    /// - Parameters:
+    ///   - Origin: The ray's start, in world space.
+    ///   - Direction: The ray's direction, in world space.
     func HitsBoard(Origin: SIMD3<Float>, Direction: SIMD3<Float>) -> Bool { false }
+    /// How a ball at a board-space point overlaps the standing pieces, if it does.
+    ///
+    /// - Parameters:
+    ///   - Point: The ball's center, in board space.
+    ///   - Radius: The ball's radius.
     func LocalPenetration(_ Point: SIMD3<Float>, Radius: Float) -> Contact? { nil }
 }

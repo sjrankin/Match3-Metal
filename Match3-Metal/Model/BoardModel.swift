@@ -1,3 +1,11 @@
+//
+//  BoardModel.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 /// The rules of the 2D board, with no rendering: groups of 3+ same-colored pieces clear, the rest fall (straight down, and diagonally
 /// only around Blockers), and every gap is refilled from above.
 ///
@@ -6,7 +14,9 @@
 /// points toward increasing virtual rows (`ToReal` maps a virtual cell to a real one). New pieces queue in `Queue` at virtual rows
 /// above the board (row < 0) before falling in.
 final class BoardModel {
+    /// The fewest touching pieces that can be removed.
     static let MinimumGroupSize = 3
+    /// The steps to a cell's four neighbors.
     static let Neighbors = [GridCell(0, -1), GridCell(0, 1), GridCell(-1, 0), GridCell(1, 0)]
     private static let MaxRounds = 20
     private static let MaxShuffleAttempts = 3
@@ -14,42 +24,61 @@ final class BoardModel {
 
     /// A piece that was taken off the board, and where it was.
     struct Entry {
+        /// The cell the piece was in.
         let Cell: GridCell
+        /// The piece.
         let Piece: PieceData
     }
 
     /// A piece that moved or was created in a drop, with the cells it passed through (a new piece's path starts just off the board).
     struct Move {
+        /// The piece that moved.
         let Piece: PieceData
+        /// Every cell it passed through, first to last.
         let Path: [GridCell]
     }
 
     /// A piece's flight in a shuffle.
     struct Swap {
+        /// The piece that moved.
         let Piece: PieceData
+        /// The cell it left.
         let From: GridCell
+        /// The cell it went to.
         let To: GridCell
     }
 
     /// What `RelocateBlockers` did.
     struct Relocation {
+        /// The cells the Blockers were in.
         var Old: [GridCell]
+        /// The cells they are in now.
         var New: [GridCell]
+        /// The pieces that were under them, which are removed.
         var Gone: [Entry]
     }
 
     /// A piece a level places itself.
     struct Preset {
+        /// Where the piece starts.
         let Cell: GridCell
+        /// Its color group.
         let Kind: Int
+        /// Its countdown; 0 is none.
         var Count = 0
     }
 
+    /// Columns on the board.
     let Width: Int
+    /// Rows on the board.
     let Height: Int
+    /// How many color groups are in play.
     let ColorCount: Int
+    /// How many Blockers are on the board.
     private(set) var BlockerCount: Int
+    /// Pieces removed so far.
     private(set) var Score = 0
+    /// The source of random pieces.
     var Rng: SeededGenerator
     private let Pad: Int
     /// Cells[column][row].
@@ -64,6 +93,7 @@ final class BoardModel {
     /// Gaps[column][row]. An irregular board: a gap is a cell that is not part of the board. A gap above the first real cell of a column
     /// (as gravity points) is open air that new pieces fall through; a gap with real cells above it is solid, like a Blocker.
     private var Gaps: [[Bool]] = []
+    /// How many cells are cut out of the board.
     private(set) var GapCount = 0
     /// A level's own flow (see `FlowField`); nil on the ordinary board where every column falls with gravity.
     var Flow: FlowField?
@@ -77,10 +107,23 @@ final class BoardModel {
     var FlipToggles: [GridCell: Bool] = [:]
     /// Piece id -> the cells it passes through during the current drop (the first entry is where it started).
     var Paths: [Int: [GridCell]] = [:]
+    /// The piece that goes with each path being recorded, by id.
     var PathPieces: [Int: PieceData] = [:]
     /// The order pieces first moved in, so results come out in a repeatable order.
     private var PathOrder: [Int] = []
 
+    /// Deals a new board of this size with the given Blockers, gaps, preset pieces and flow.
+    ///
+    /// - Parameters:
+    ///   - Width: Columns on the board.
+    ///   - Height: Rows on the board.
+    ///   - ColorCount: How many color groups to use.
+    ///   - BlockerCount: How many Blockers to place.
+    ///   - Seed: The random seed, or 0 for a random one.
+    ///   - PresetBlockers: Cells that must start with a Blocker.
+    ///   - PresetGaps: Cells cut out of the board.
+    ///   - PresetPieces: Pieces that must start in given cells.
+    ///   - Flow: The level's own flow, or nil to fall under gravity.
     init(Width: Int, Height: Int, ColorCount: Int, BlockerCount: Int = 0, Seed: UInt64 = 0, PresetBlockers: [GridCell] = [],
          PresetGaps: [GridCell] = [], PresetPieces: [Preset] = [], Flow: FlowField? = nil) {
         self.Width = max(Width, 3)
@@ -98,42 +141,80 @@ final class BoardModel {
 
     // MARK: Cell access
 
+    /// Whether the cell is within the board's rectangle.
+    ///
+    /// - Parameters:
+    ///   - Col: The column.
+    ///   - Row: The row.
     func InBoard(_ Col: Int, _ Row: Int) -> Bool {
         Col >= 0 && Col < Width && Row >= 0 && Row < Height
     }
 
+    /// The piece in a cell, or nil if it is empty or off the board.
+    ///
+    /// - Parameters:
+    ///   - Col: The column.
+    ///   - Row: The row.
     func GetPiece(_ Col: Int, _ Row: Int) -> PieceData? {
         InBoard(Col, Row) ? Cells[Col][Row] : nil
     }
 
+    /// The piece in `Cell`, or nil.
+    ///
+    /// - Parameter Cell: The cell.
     func GetPiece(_ Cell: GridCell) -> PieceData? {
         GetPiece(Cell.x, Cell.y)
     }
 
+    /// Puts `Piece` in a cell, or empties it.
+    ///
+    /// - Parameters:
+    ///   - Col: The column.
+    ///   - Row: The row.
+    ///   - Piece: The piece, or nil to empty the cell.
     func SetPiece(_ Col: Int, _ Row: Int, _ Piece: PieceData?) {
         Cells[Col][Row] = Piece
     }
 
+    /// Whether a Blocker is in the cell.
+    ///
+    /// - Parameters:
+    ///   - Col: The column.
+    ///   - Row: The row.
     func IsBlocker(_ Col: Int, _ Row: Int) -> Bool {
         InBoard(Col, Row) && Blockers[Col][Row]
     }
 
     /// Whether the cell is a gap (not part of an irregular board). Off the rectangle counts as a gap.
+    ///
+    /// - Parameters:
+    ///   - Col: The column.
+    ///   - Row: The row.
     func IsGap(_ Col: Int, _ Row: Int) -> Bool {
         !InBoard(Col, Row) || Gaps[Col][Row]
     }
 
     /// Whether a piece can ever stand on the cell: on the board, not a gap and not a Blocker.
+    ///
+    /// - Parameters:
+    ///   - Col: The column.
+    ///   - Row: The row.
     func IsOpen(_ Col: Int, _ Row: Int) -> Bool {
         InBoard(Col, Row) && !Gaps[Col][Row] && !Blockers[Col][Row]
     }
 
     // MARK: Virtual cells (gravity always toward increasing virtual row)
 
+    /// Columns as seen with gravity pointing down.
     var VirtualWidth: Int { GravityDir.y != 0 ? Width : Height }
+    /// Rows as seen with gravity pointing down.
     var VirtualHeight: Int { GravityDir.y != 0 ? Height : Width }
 
     /// The real cell for a virtual one; not clamped, so a queued cell (row < 0) maps to a place just off the board.
+    ///
+    /// - Parameters:
+    ///   - VCol: The gravity-aligned column.
+    ///   - VRow: The gravity-aligned row.
     func ToReal(_ VCol: Int, _ VRow: Int) -> GridCell {
         if GravityDir == GridCell(0, 1) { return GridCell(VCol, VRow) }
         if GravityDir == GridCell(0, -1) { return GridCell(VCol, Height - 1 - VRow) }
@@ -141,10 +222,20 @@ final class BoardModel {
         return GridCell(Width - 1 - VRow, VCol)
     }
 
+    /// Whether a gravity-aligned position is on the board or in the queue above it.
+    ///
+    /// - Parameters:
+    ///   - VCol: The gravity-aligned column.
+    ///   - VRow: The gravity-aligned row.
     private func VInRange(_ VCol: Int, _ VRow: Int) -> Bool {
         VCol >= 0 && VCol < VirtualWidth && VRow >= -Pad && VRow < VirtualHeight
     }
 
+    /// The piece at a gravity-aligned position, the queue included.
+    ///
+    /// - Parameters:
+    ///   - VCol: The gravity-aligned column.
+    ///   - VRow: The gravity-aligned row.
     func VGet(_ VCol: Int, _ VRow: Int) -> PieceData? {
         guard VInRange(VCol, VRow) else { return nil }
         if VRow < 0 { return Queue[GridCell(VCol, VRow)] }
@@ -152,6 +243,12 @@ final class BoardModel {
         return Cells[Real.x][Real.y]
     }
 
+    /// Puts a piece at a gravity-aligned position.
+    ///
+    /// - Parameters:
+    ///   - VCol: The gravity-aligned column.
+    ///   - VRow: The gravity-aligned row.
+    ///   - Piece: The piece, or nil to empty the position.
     private func VSet(_ VCol: Int, _ VRow: Int, _ Piece: PieceData?) {
         if VRow < 0 {
             Queue[GridCell(VCol, VRow)] = Piece
@@ -161,16 +258,31 @@ final class BoardModel {
         Cells[Real.x][Real.y] = Piece
     }
 
+    /// Whether a gravity-aligned position is on the board itself.
+    ///
+    /// - Parameters:
+    ///   - VCol: The gravity-aligned column.
+    ///   - VRow: The gravity-aligned row.
     private func VOnBoard(_ VCol: Int, _ VRow: Int) -> Bool {
         VCol >= 0 && VCol < VirtualWidth && VRow >= 0 && VRow < VirtualHeight
     }
 
+    /// Whether a Blocker is at a gravity-aligned position.
+    ///
+    /// - Parameters:
+    ///   - VCol: The gravity-aligned column.
+    ///   - VRow: The gravity-aligned row.
     func VBlocker(_ VCol: Int, _ VRow: Int) -> Bool {
         guard VOnBoard(VCol, VRow) else { return false }
         let Real = ToReal(VCol, VRow)
         return Blockers[Real.x][Real.y]
     }
 
+    /// Whether a gravity-aligned position is cut out of the board.
+    ///
+    /// - Parameters:
+    ///   - VCol: The gravity-aligned column.
+    ///   - VRow: The gravity-aligned row.
     func VGap(_ VCol: Int, _ VRow: Int) -> Bool {
         guard VOnBoard(VCol, VRow) else { return false }
         let Real = ToReal(VCol, VRow)
@@ -178,6 +290,10 @@ final class BoardModel {
     }
 
     /// Whether a gap cell is open air: every cell above it in its column is a gap too, so pieces fall through it from the queue.
+    ///
+    /// - Parameters:
+    ///   - VCol: The gravity-aligned column.
+    ///   - VRow: The gravity-aligned row.
     private func VAir(_ VCol: Int, _ VRow: Int) -> Bool {
         guard VGap(VCol, VRow) else { return false }
         for K in 0..<max(VRow, 0) where !VGap(VCol, K) {
@@ -187,33 +303,52 @@ final class BoardModel {
     }
 
     /// Something a falling piece cannot enter or pass: a Blocker, or a gap with real cells above it.
+    ///
+    /// - Parameters:
+    ///   - VCol: The gravity-aligned column.
+    ///   - VRow: The gravity-aligned row.
     private func VSolid(_ VCol: Int, _ VRow: Int) -> Bool {
         VBlocker(VCol, VRow) || (VGap(VCol, VRow) && !VAir(VCol, VRow))
     }
 
     /// A cell a piece could move into right now: on the board or in the queue off it, not solid, and empty.
+    ///
+    /// - Parameters:
+    ///   - VCol: The gravity-aligned column.
+    ///   - VRow: The gravity-aligned row.
     private func CanEnter(_ VCol: Int, _ VRow: Int) -> Bool {
         VInRange(VCol, VRow) && !VSolid(VCol, VRow) && VGet(VCol, VRow) == nil
     }
 
     /// Whether a Blocker (or a gap under real cells) sits at or above `VRow` in the column, so nothing can ever be refilled into that
     /// cell from above.
+    ///
+    /// - Parameters:
+    ///   - VCol: The gravity-aligned column.
+    ///   - VRow: The gravity-aligned row.
     func ColumnSealed(_ VCol: Int, _ VRow: Int) -> Bool {
         let Last = min(VRow, VirtualHeight - 1)
         guard Last >= 0 else { return false }
         return (0...Last).contains { VSolid(VCol, $0) }
     }
 
+    /// A new piece with its own id.
+    ///
+    /// - Parameters:
+    ///   - Kind: The color group.
+    ///   - Count: The countdown, or 0 for none.
     func NewPiece(Kind: Int, Count: Int = 0) -> PieceData {
         let Piece = PieceData(Id: NextId, Kind: Kind, Count: Count)
         NextId += 1
         return Piece
     }
 
+    /// A random color group.
     func RandomKind() -> Int {
         Int.random(in: 0..<ColorCount, using: &Rng)
     }
 
+    /// Empties every cell and the queue.
     func ClearCells() {
         Cells = Array(repeating: Array(repeating: nil, count: Height), count: Width)
         Queue.removeAll()
@@ -222,6 +357,8 @@ final class BoardModel {
     // MARK: Setup
 
     /// Marks the gap cells of an irregular board; none for an ordinary rectangle.
+    ///
+    /// - Parameter Preset: Cells to cut out.
     private func PlaceGaps(_ Preset: [GridCell]) {
         Gaps = Array(repeating: Array(repeating: false, count: Height), count: Width)
         GapCount = 0
@@ -233,6 +370,8 @@ final class BoardModel {
 
     /// Places up to `BlockerCount` Blockers at random, only where the areas of play stay as they are - or, when `Preset` is given,
     /// exactly on those cells (a level's).
+    ///
+    /// - Parameter Preset: Cells that must hold a Blocker.
     private func PlaceBlockers(_ Preset: [GridCell] = []) {
         Blockers = Array(repeating: Array(repeating: false, count: Height), count: Width)
         if !Preset.isEmpty {
@@ -314,6 +453,7 @@ final class BoardModel {
         return Sizes
     }
 
+    /// Whether all the open cells connect to each other.
     var OpenCellsConnected: Bool { RegionCount == 1 }
 
     /// Fills every open cell with a random piece, retrying until the deal has at least one playable group.
@@ -325,6 +465,7 @@ final class BoardModel {
         ForceGroup()
     }
 
+    /// Fills every open cell with a random piece.
     private func FillRandom() {
         ClearCells()
         for Col in 0..<Width {
@@ -354,6 +495,10 @@ final class BoardModel {
     // MARK: Groups
 
     /// The group of same-kind pieces touching (column, row) along a side, or empty if there is no piece there.
+    ///
+    /// - Parameters:
+    ///   - Col: The column.
+    ///   - Row: The row.
     func GroupAt(_ Col: Int, _ Row: Int) -> [GridCell] {
         guard let Start = GetPiece(Col, Row) else { return [] }
         var Result: [GridCell] = []
@@ -386,14 +531,18 @@ final class BoardModel {
         return Groups
     }
 
+    /// The groups large enough to remove.
     func PlayableGroups() -> [[GridCell]] {
         FindGroups().filter { $0.count >= Self.MinimumGroupSize }
     }
 
+    /// Whether there is any group to remove.
     var HasPlayableGroup: Bool { !PlayableGroups().isEmpty }
 
     /// The group to suggest: the largest of the playable groups; among equal ones, the one lowest on the board. With `Wanted` (colors
     /// still to remove), only groups of those colors count - unless there is none, then any group does. Empty if there is none.
+    ///
+    /// - Parameter Wanted: The color groups to prefer, if any.
     func LargestGroup(Wanted: [Int] = []) -> [GridCell] {
         var Best: [GridCell] = []
         var BestLowest = -1
@@ -417,6 +566,8 @@ final class BoardModel {
     // MARK: Removal
 
     /// Clears a group (3+ pieces only). Returns each piece taken off, or nothing if it was too small.
+    ///
+    /// - Parameter Group: The cells to empty.
     @discardableResult
     func Remove(_ Group: [GridCell]) -> [Entry] {
         var Removed: [Entry] = []
@@ -435,6 +586,8 @@ final class BoardModel {
 
     /// Every piece with a countdown that touches the removed group along a side goes down by one (once, however many of the group's
     /// pieces it touches), and one that reaches 0 is taken off the board too. Expired pieces do not count down their own neighbors.
+    ///
+    /// - Parameter Removed: The pieces just removed.
     private func CountDown(_ Removed: [Entry]) {
         var Seen: Set<GridCell> = []
         for Item in Removed {
@@ -456,23 +609,38 @@ final class BoardModel {
 
     // MARK: Gravity and refill
 
+    /// Starts recording the paths of a refill.
     func BeginPaths() {
         Paths.removeAll()
         PathPieces.removeAll()
         PathOrder.removeAll()
     }
 
+    /// Records the path `Piece` takes.
+    ///
+    /// - Parameters:
+    ///   - Piece: The piece that moves.
+    ///   - Cells: The cells it passes through.
     func StartPath(_ Piece: PieceData, _ Cells: [GridCell]) {
         if Paths[Piece.Id] == nil { PathOrder.append(Piece.Id) }
         Paths[Piece.Id] = Cells
         PathPieces[Piece.Id] = Piece
     }
 
+    /// Adds one step to the path of `Piece`.
+    ///
+    /// - Parameters:
+    ///   - Piece: The piece that moves.
+    ///   - From: The cell it leaves.
+    ///   - To: The cell it goes to.
     func RecordMove(_ Piece: PieceData, _ From: GridCell, _ To: GridCell) {
         if Paths[Piece.Id] == nil { StartPath(Piece, [From]) }
         Paths[Piece.Id]?.append(To)
     }
 
+    /// The recorded paths as moves, with each cell passed through `Transform`.
+    ///
+    /// - Parameter Transform: Converts each recorded cell.
     func CollectMoves(_ Transform: (GridCell) -> GridCell) -> [Move] {
         PathOrder.compactMap { Id in
             guard let Piece = PathPieces[Id], let Path = Paths[Id] else { return nil }
@@ -481,6 +649,11 @@ final class BoardModel {
     }
 
     /// Moves a piece between virtual cells, recording the path as virtual cells (they become real ones in `Drop`).
+    ///
+    /// - Parameters:
+    ///   - Piece: The piece to move.
+    ///   - From: The cell it leaves.
+    ///   - To: The cell it goes to.
     private func MovePiece(_ Piece: PieceData, _ From: GridCell, _ To: GridCell) {
         VSet(From.x, From.y, nil)
         VSet(To.x, To.y, Piece)
@@ -489,6 +662,11 @@ final class BoardModel {
 
     /// One piece's move, if it has one: straight down if the cell below is open; otherwise diagonally, but only when a Blocker is
     /// directly below it or the cell it would enter is in a column nothing can be refilled into from above.
+    ///
+    /// - Parameters:
+    ///   - Piece: The piece to move.
+    ///   - VCol: The gravity-aligned column it is in.
+    ///   - VRow: The gravity-aligned row it is in.
     private func TryMove(_ Piece: PieceData, _ VCol: Int, _ VRow: Int) -> Bool {
         if CanEnter(VCol, VRow + 1) {
             MovePiece(Piece, GridCell(VCol, VRow), GridCell(VCol, VRow + 1))

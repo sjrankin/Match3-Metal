@@ -1,9 +1,19 @@
+//
+//  BlockShape.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 /// The piece shapes. New shapes go on the end, so a remembered shape keeps meaning the same thing.
 enum BlockShape: Int, CaseIterable, Identifiable {
     case Cube, Sphere, Cone, Cylinder, Glow, RoundedCube, JoinedCubes, JoinedSpheres, JoinedCylinders, JoinedGlow, Wireframe
 
+    /// Identifies the shape.
     var id: Int { rawValue }
 
+    /// The name shown in Settings.
     var Name: String {
         switch self {
         case .Cube: "Cube"
@@ -30,6 +40,7 @@ enum BlockShape: Int, CaseIterable, Identifiable {
         self == .JoinedCubes || self == .JoinedSpheres || self == .JoinedCylinders || self == .JoinedGlow
     }
 
+    /// Whether the shape is one of the glowing lights.
     var IsGlow: Bool {
         self == .Glow || self == .JoinedGlow
     }

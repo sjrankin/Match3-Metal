@@ -1,7 +1,15 @@
+//
+//  RenderList.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//
+
 import simd
 
 /// One drawn mesh. The layout matches `Instance` in `Shaders.metal`.
 struct MeshInstance {
+    /// The mesh-to-world transform.
     var Model: simd_float4x4
     /// Linear color and opacity.
     var Color: SIMD4<Float>
@@ -34,14 +42,19 @@ enum SpriteFalloff: Float {
 
 /// The layout matches `RibbonVertex` in `Shaders.metal`.
 struct RibbonVertex {
+    /// The vertex position in the world.
     var Position: SIMD4<Float>
+    /// Its color.
     var Color: SIMD4<Float>
 }
 
 /// Triangle strips drawn as light.
 struct RibbonBatch {
+    /// The triangles of the ribbons in this batch.
     var Vertices: [RibbonVertex] = []
+    /// Whether the colors add to what is behind rather than cover it.
     var Additive = true
+    /// Whether the ribbons hide behind solid things.
     var DepthTest = false
 }
 
@@ -54,31 +67,51 @@ struct PointLight {
 
 /// A number drawn over a piece.
 struct LabelInstance {
+    /// Where the middle of the label goes.
     var Position: SIMD3<Float>
+    /// What it says.
     var Text: String
 }
 
 /// Everything there is to draw in one frame.
 struct RenderList {
+    /// Solid meshes, grouped by shape.
     var Opaque: [MeshKey: [MeshInstance]] = [:]
     /// Black edges: meshes drawn inside-out.
     var Outlines: [MeshKey: [MeshInstance]] = [:]
     /// See-through meshes, drawn back to front; `WritesDepth` keeps a fading piece from flickering.
     var Transparent: [(Key: MeshKey, Instance: MeshInstance, WritesDepth: Bool, Order: Int)] = []
+    /// Fragments of shattered pieces, grouped by shape.
     var Shards: [MeshKey: [MeshInstance]] = [:]
     /// Balls of light (the Blockers), drawn as spheres shaded by how squarely their surface faces the camera.
     var Balls: [MeshInstance] = []
+    /// Sprites that add light.
     var AdditiveSprites: [SpriteInstance] = []
+    /// Sprites that cover what is behind.
     var BlendedSprites: [SpriteInstance] = []
+    /// Lightning and other ribbons.
     var Ribbons: [RibbonBatch] = []
+    /// Veil sheets.
     var Veils: [MeshInstance] = []
+    /// Countdown numbers.
     var Labels: [LabelInstance] = []
+    /// Point lights.
     var Lights: [PointLight] = []
 
+    /// Adds a solid instance of a mesh.
+    ///
+    /// - Parameters:
+    ///   - Key: The mesh to draw.
+    ///   - Instance: Where and how to draw it.
     mutating func AddOpaque(_ Key: MeshKey, _ Instance: MeshInstance) {
         Opaque[Key, default: []].append(Instance)
     }
 
+    /// Adds the black outline of a mesh.
+    ///
+    /// - Parameters:
+    ///   - Key: The mesh to draw.
+    ///   - Model: Where to draw it.
     mutating func AddOutline(_ Key: MeshKey, _ Model: simd_float4x4) {
         // A pattern of -1 draws flat black: an edge takes no light and reflects nothing.
         Outlines[Key, default: []].append(MeshInstance(Model: Model, Color: [0, 0, 0, 1], Pattern: [-1, 0, 0, 0]))

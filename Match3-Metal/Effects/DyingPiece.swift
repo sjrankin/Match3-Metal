@@ -1,8 +1,17 @@
+//
+//  DyingPiece.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import simd
 
 /// A removed piece playing one of the effects that happen where it stands: Spin and Shrink, Spin then Vanish, or Glowing Hot
 /// (a red glow with flames, held briefly, then faded away).
 final class DyingPiece {
+    /// Seconds the Spin and Shrink effects take.
     static let Duration: Float = 0.5
     private static let Turns: Float = 1.5
     private static let HotHold: Float = 0.3
@@ -15,9 +24,13 @@ final class DyingPiece {
     private static let FlameLife: Float = 0.22
 
     private struct Flame {
+        /// Where the flame is, in board space.
         var Position: SIMD3<Float>
+        /// How it moves, per second.
         let Velocity: SIMD3<Float>
+        /// How big it is.
         let Size: Float
+        /// Seconds since it appeared.
         var Age: Float = 0
     }
 
@@ -30,6 +43,12 @@ final class DyingPiece {
     /// Called once, when the board no longer needs to wait for this piece.
     private var Done: (() -> Void)?
 
+    /// Plays `Effect` on a removed piece, calling `Done` when the refill may start.
+    ///
+    /// - Parameters:
+    ///   - Node: The removed piece.
+    ///   - Effect: The effect to play.
+    ///   - Done: Called when the refill may start.
     init(Node: PieceNode, Effect: RemovalEffect, Done: @escaping () -> Void) {
         self.Node = Node
         self.Effect = Effect
@@ -40,15 +59,22 @@ final class DyingPiece {
         Effect == .GlowingHot ? Self.HotHold + Self.HotFade : Self.Duration
     }
 
+    /// Whether the effect is over and can be discarded.
     var IsFinished: Bool {
         Age >= PieceDuration && Flames.isEmpty && Done == nil
     }
 
+    /// Calls `Done`, once.
     private func Release() {
         Done?()
         Done = nil
     }
 
+    /// Advances the effect by `Delta` seconds.
+    ///
+    /// - Parameters:
+    ///   - Delta: Seconds since the last step.
+    ///   - Board: The board-to-world transform.
     func Advance(_ Delta: Float, Board: simd_float4x4) {
         Age += Delta
         if Effect == .GlowingHot {
@@ -60,6 +86,10 @@ final class DyingPiece {
     }
 
     /// Flames lick up from the piece for as long as it glows, rising against world gravity.
+    ///
+    /// - Parameters:
+    ///   - Delta: Seconds since the last step.
+    ///   - Board: The board-to-world transform.
     private func AdvanceFlames(_ Delta: Float, Board: simd_float4x4) {
         for Index in Flames.indices {
             Flames[Index].Age += Delta
@@ -79,6 +109,12 @@ final class DyingPiece {
         }
     }
 
+    /// Adds the piece and its flames to `List`.
+    ///
+    /// - Parameters:
+    ///   - Styles: The piece shapes and colors.
+    ///   - Board: The board-to-world transform.
+    ///   - List: The render list to add to.
     func Draw(Styles: Looks, Board: simd_float4x4, Into List: inout RenderList) {
         if Age < PieceDuration {
             var Model = Node.LocalMatrix

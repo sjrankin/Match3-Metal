@@ -1,3 +1,11 @@
+//
+//  BotPlayer.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 /// The difficulty test's bot: it always takes the largest group of a color the goal still needs - the same group the hint suggests -
 /// or, when none of those can be played, the largest group of any color, and shuffles when nothing can be played.
 extension LevelDefinition {

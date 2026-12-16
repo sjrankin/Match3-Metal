@@ -1,10 +1,19 @@
+//
+//  BoardAreaView.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//
+
 import SwiftUI
 
 /// The Metal board, filling the window, with its taps and drags.
 struct BoardAreaView: View {
+    /// The game being shown.
     let Controller: GameController
     @State private var Size = CGSize.zero
 
+    /// The Metal view with its gestures.
     var body: some View {
         MetalView(Controller: Controller)
             .onGeometryChange(for: CGSize.self) { Proxy in

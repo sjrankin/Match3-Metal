@@ -1,3 +1,11 @@
+//
+//  FlowField.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 /// A level's own flow, for maps where pieces do not simply fall down every column. Each open cell has a direction its piece moves in
 /// when the cell ahead is empty, and/or a *link*: the cell its pieces go to instead of the one ahead. These are absolute (in the
 /// board's own frame): they override the board's gravity.
@@ -7,15 +15,23 @@
 /// A piece steps into the cell ahead if that is open and empty. If a Blocker is in the way it goes round it diagonally. A cell
 /// nothing flows into is a *source*: whenever it is empty a new piece appears there, falling in from the cell behind it.
 final class FlowField {
+    /// The step each flow arrow in a level file stands for.
     static let Symbols: [Character: GridCell] = ["v": GridCell(0, 1), "^": GridCell(0, -1), "<": GridCell(-1, 0), ">": GridCell(1, 0)]
 
+    /// Columns in the field.
     let Width: Int
+    /// Rows in the field.
     let Height: Int
     /// Dirs[column][row]: one of the four unit steps, or (0, 0) for a cell with no direction of its own.
     var Dirs: [[GridCell]]
     /// Cell -> the cell its pieces go to.
     var Links: [GridCell: GridCell] = [:]
 
+    /// A field of this size with no flow anywhere.
+    ///
+    /// - Parameters:
+    ///   - Width: Columns in the field.
+    ///   - Height: Rows in the field.
     init(Width: Int, Height: Int) {
         self.Width = Width
         self.Height = Height
@@ -23,16 +39,22 @@ final class FlowField {
     }
 
     /// The cell a piece in `Cell` moves to (or tries to): its link, else the neighbor ahead. May be off the board.
+    ///
+    /// - Parameter Cell: The cell.
     func Ahead(_ Cell: GridCell) -> GridCell {
         Links[Cell] ?? Cell &+ Dirs[Cell.x][Cell.y]
     }
 
     /// The cell behind a source: where its new pieces come from.
+    ///
+    /// - Parameter Cell: The cell.
     func Behind(_ Cell: GridCell) -> GridCell {
         Cell &- Dirs[Cell.x][Cell.y]
     }
 
     /// Whether every open cell has a direction or a link (so the flow can stand in for gravity).
+    ///
+    /// - Parameter Model: The rules of the board.
     func CoversEveryCell(_ Model: BoardModel) -> Bool {
         for Col in 0..<Model.Width {
             for Row in 0..<Model.Height {
@@ -45,6 +67,8 @@ final class FlowField {
     }
 
     /// A cell on a loop of the flow, or nil if there is none.
+    ///
+    /// - Parameter Model: The rules of the board.
     func Loop(_ Model: BoardModel) -> GridCell? {
         var Done: Set<GridCell> = []
         for Col in 0..<Model.Width {
@@ -64,6 +88,8 @@ final class FlowField {
     }
 
     /// Closes every gap by the flow.
+    ///
+    /// - Parameter Model: The rules of the board.
     func Drop(_ Model: BoardModel) -> [BoardModel.Move] {
         Model.BeginPaths()
         var Open: [GridCell] = []
@@ -101,6 +127,11 @@ final class FlowField {
     }
 
     /// Moves the piece in `Cell` one step if it can. True if it moved.
+    ///
+    /// - Parameters:
+    ///   - Model: The rules of the board.
+    ///   - Cell: The piece's cell.
+    ///   - Piece: The piece to move.
     private func Step(_ Model: BoardModel, _ Cell: GridCell, _ Piece: PieceData) -> Bool {
         let Target = Ahead(Cell)
         let Visited = Model.Paths[Piece.Id] ?? [Cell]
@@ -127,6 +158,13 @@ final class FlowField {
         return false
     }
 
+    /// Moves a piece from one cell to another and records the step.
+    ///
+    /// - Parameters:
+    ///   - Model: The rules of the board.
+    ///   - Piece: The piece to move.
+    ///   - From: The cell it leaves.
+    ///   - To: The cell it goes to.
     private func Move(_ Model: BoardModel, _ Piece: PieceData, _ From: GridCell, _ To: GridCell) {
         Model.SetPiece(From.x, From.y, nil)
         Model.SetPiece(To.x, To.y, Piece)
@@ -134,6 +172,10 @@ final class FlowField {
     }
 
     /// The open cells, those nearest the end of their flow first, so a row of pieces all step forward in one pass.
+    ///
+    /// - Parameters:
+    ///   - Model: The rules of the board.
+    ///   - Open: The cells to put in order.
     private func DownstreamFirst(_ Model: BoardModel, _ Open: [GridCell]) -> [GridCell] {
         var Depth: [GridCell: Int] = [:]
         for Start in Open where Depth[Start] == nil {

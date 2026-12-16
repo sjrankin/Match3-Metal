@@ -1,13 +1,23 @@
+//
+//  TestSupport.swift
+//  Match3-MetalTests
+//
+//  Created by Stuart Rankin on 12/14/26.
+//
+
 import Foundation
 @testable import Match3_Metal
 
+/// The four directions gravity can point on the flat board.
 nonisolated let Directions = [GridCell(0, 1), GridCell(0, -1), GridCell(1, 0), GridCell(-1, 0)]
 
 extension BoardModel {
+    /// How many pieces are on the board.
     var PieceCount: Int {
         (0..<Width).reduce(0) { Total, Col in Total + (0..<Height).count { GetPiece(Col, $0) != nil } }
     }
 
+    /// The cells holding Blockers.
     var BlockerCells: [GridCell] {
         (0..<Width).flatMap { Col in (0..<Height).filter { IsBlocker(Col, $0) }.map { GridCell(Col, $0) } }
     }

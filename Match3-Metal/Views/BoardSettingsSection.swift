@@ -1,18 +1,29 @@
+//
+//  BoardSettingsSection.swift
+//  Match3-Metal
+//
+//  Created by Stuart Rankin on 12/14/26.
+//  Ported from Godot via Claude.
+//
+
 import SwiftUI
 
 struct BoardSettingsSection: View {
+    /// The game being set up.
     let Controller: GameController
 
+    /// The board type, layout, size and color settings.
     var body: some View {
         @Bindable var Controller = Controller
         Section("Board") {
             Picker("Board Type", selection: Binding {
-                Controller.Is3D
+                Controller.Kind
             } set: {
-                Controller.SwitchBoardType(To3D: $0)
+                Controller.SwitchBoardType(To: $0)
             }) {
-                Text("2D Board").tag(false)
-                Text("3D Cube").tag(true)
+                ForEach(BoardType.allCases) { Kind in
+                    Text(Kind.Name).tag(Kind)
+                }
             }
             if !Controller.Is3D {
                 Picker("Layout (2D board, gaps in the board)", selection: Binding {

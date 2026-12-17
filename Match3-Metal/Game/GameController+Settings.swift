@@ -70,6 +70,26 @@ extension GameController {
         Store.SaveGameValue(AttractSpin, .AttractSpin)
     }
 
+    /// Recolors the pieces from the chosen palette, and saves the choice.
+    func OnColorblindColorsChanged() {
+        Styles.Colorblind = ColorblindColors
+        Styles.RefreshColors()
+        Store.SaveGameValue(ColorblindColors, .ColorblindColors)
+    }
+
+    /// Turns the pieces' symbols on or off, and saves the choice.
+    func OnPieceSymbolsChanged() {
+        Styles.Symbols = PieceSymbols
+        Store.SaveGameValue(PieceSymbols, .PieceSymbols)
+    }
+
+    /// Turns the idle hint on or off, taking away one already showing, and saves the choice.
+    func OnHintsChanged() {
+        Board2D.Hint.Enabled = Hints
+        if !Hints { Board2D.Hint.Dismiss() }
+        Store.SaveGameValue(Hints, .Hints)
+    }
+
     /// Applies the Auto Rotate setting to both boards.
     func OnAutoRotateChanged() {
         for Item in Boards { Item.AutoRotate = AutoRotate }
@@ -79,6 +99,7 @@ extension GameController {
     ///
     /// - Parameter Old: Whether Attract Mode was on before.
     func OnAttractChanged(_ Old: Bool) {
+        if !Attract { StopTour() }
         guard Started, Attract, !Old else { return }
         if LevelIndex >= 0 { ResumeLevel = LevelIndex }
         SetBoard()

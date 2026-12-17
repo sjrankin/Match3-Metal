@@ -21,6 +21,8 @@ struct PiecesSettingsSection: View {
                     Text(Shape.Name).tag(Shape)
                 }
             }
+            Toggle("Colorblind-friendly colors", isOn: $Controller.ColorblindColors)
+            Toggle("Color symbols on pieces", isOn: $Controller.PieceSymbols)
             Toggle("Specular (glossy pieces)", isOn: $Controller.Specular)
             Toggle("Metallic (pieces look like polished metal)", isOn: $Controller.Metallic)
         }

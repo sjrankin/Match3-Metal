@@ -231,6 +231,13 @@ final class LevelLibrary {
                 return nil
             }
         }
+        if let Value = Fields["AutoRotate"] {
+            guard let Turns = Value as? Bool else {
+                Problem("\(Place): \"AutoRotate\" must be true or false")
+                return nil
+            }
+            Level.AutoRotate = Turns
+        }
         return Level
     }
 

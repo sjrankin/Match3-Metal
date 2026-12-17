@@ -85,12 +85,22 @@ final class GameController {
     var Background = BackgroundKind.Gray { didSet { Store.SaveGameValue(Background.rawValue, .Background) } }
     /// The frame rate limit; 0 is none.
     var FrameRate = GameController.DefaultFrameRate { didSet { Store.SaveGameValue(FrameRate, .FrameRate) } }
+    /// Whether pieces and goal badges use colors that can be told apart with color blindness.
+    var ColorblindColors = false { didSet { OnColorblindColorsChanged() } }
+    /// Whether pieces and goal badges are marked with a symbol for each color.
+    var PieceSymbols = false { didSet { OnPieceSymbolsChanged() } }
     /// Whether Attract Mode also spins the cube.
     var AttractSpin = true { didSet { OnAttractSpinChanged() } }
     /// Whether the board turns by itself.
     var AutoRotate = false { didSet { OnAutoRotateChanged() } }
+    /// Whether a hint shows after the player has done nothing for a while.
+    var Hints = true { didSet { OnHintsChanged() } }
     /// Whether the game is playing itself.
     var Attract = false { didSet { OnAttractChanged(oldValue) } }
+    /// Whether the camera is flying its tour of the board (Attract Mode only).
+    private(set) var Touring = false
+    /// Seconds into the tour.
+    @ObservationIgnored private var TourTime: Float = 0
     /// The Malicious switches that are on.
     var Malicious: Set<MaliciousSwitch> = []
     /// Whether the chosen shape wins over a level's own.
@@ -217,6 +227,9 @@ final class GameController {
         RemovalSpeed = min(max(Float(Store.GameValue(.RemovalSpeed, 1.0)), Self.RemovalSpeeds.lowerBound), Self.RemovalSpeeds.upperBound)
         Lightning = Store.GameValue(.Lightning, true)
         BlockerZaps = Store.GameValue(.BlockerZaps, true)
+        ColorblindColors = Store.GameValue(.ColorblindColors, false)
+        PieceSymbols = Store.GameValue(.PieceSymbols, false)
+        Hints = Store.GameValue(.Hints, true)
         Specular = Store.GameValue(.Specular, false)
         Metallic = Store.GameValue(.Metallic, false)
         FrameRate = Store.GameValue(.FrameRate, Self.DefaultFrameRate)
@@ -327,12 +340,34 @@ final class GameController {
         #endif
         Scene.Eye = Middle + [0, CameraDistance * SceneState.CameraRise, CameraDistance]
         Scene.Target = Middle
-        let View = simd_float4x4.LookAt(Eye: Scene.Eye, Target: Middle)
+        if Touring {
+            let Flight = TourFlight(Middle: Middle, Distance: simd_distance(Scene.Eye, Middle),
+                                    Elevation: atan(SceneState.CameraRise), Radius: Board.Radius)
+            (Scene.Eye, Scene.Target) = Flight.View(At: TourTime)
+        }
+        let View = simd_float4x4.LookAt(Eye: Scene.Eye, Target: Scene.Target)
         Camera = CameraState(
             Position: Scene.Eye,
             Right: [View.columns.0.x, View.columns.1.x, View.columns.2.x],
             Up: [View.columns.0.y, View.columns.1.y, View.columns.2.y],
             Toward: [View.columns.0.z, View.columns.1.z, View.columns.2.z])
+    }
+
+    /// Starts the camera's tour of the board, or ends it and puts the camera back.
+    func ToggleTour() {
+        if Touring {
+            StopTour()
+        } else if Attract {
+            TourTime = 0
+            Touring = true
+        }
+    }
+
+    /// Ends the tour, if one is on, and puts the camera back where it frames the board.
+    func StopTour() {
+        guard Touring else { return }
+        Touring = false
+        FrameCamera()
     }
 
     // MARK: Per frame
@@ -361,6 +396,10 @@ final class GameController {
         Board2D.UserDown = -Camera.Up
         Board2D.WantedKinds = Session.WantedKinds
         Timers.Tick(Double(Delta))
+        if Touring {
+            TourTime += Delta
+            PlaceCamera()
+        }
         Board.Camera = Camera
         Board.Tick(Delta)
         if Attract && !Board.Busy && Session.CanPlay && !Difficulty.Visible {
@@ -400,7 +439,8 @@ final class GameController {
         New.ClockText = Session.ClockText
         New.Status = AttractGameOver ? "Game over" : (Board.NoMovesNotice ? "No More Moves, Reshuffling" : Session.StatusText)
         New.LevelName = LevelIndex >= 0 && !Is3D && LevelIndex < Levels.Count ? Levels.Levels[LevelIndex].Name : ""
-        New.Goals = Session.GoalOrder.map { GoalStatus(Kind: $0, Remaining: Session.Remaining[$0] ?? 0) }
+        New.Goals = Session.GoalOrder.map { GoalStatus(Kind: $0, Remaining: Session.Remaining[$0] ?? 0, Colorblind: ColorblindColors,
+                                                  Symbol: PieceSymbols ? PieceSymbol(rawValue: $0) : nil) }
         // In Attract Mode (the title state) the game's goal and clock are hidden and the Play button is shown.
         let Uncovered = !SettingsOpen && !Difficulty.Visible
         New.ShowReadouts = !Attract

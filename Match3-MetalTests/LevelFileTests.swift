@@ -55,7 +55,7 @@ struct LevelFileTests {
         let Cases: [[String: Any]] = [
             ["Colors": 2], ["Goals": [Any]()], ["Goals": [["Group": 4, "Remove": 3]]], ["Map": [String]()], ["Map": ["##", "##"]],
             ["Map": ["#####", "##z##", "#####"]], ["Map": ["#.#.#", ".....", "#.#.#"]], ["Flow": ["vvvvx"]],
-            ["Links": [["From": [0, 0], "To": [9, 9]]]], ["Shape": "Dodecahedron"], ["RemovalEffect": "Melt"],
+            ["Links": [["From": [0, 0], "To": [9, 9]]]], ["Shape": "Klein Bottle"], ["RemovalEffect": "Melt"],
             ["Legend": ["x": ["Type": "Blocker", "Count": 2]]], ["Turns": 0],
         ]
         for Change in Cases {

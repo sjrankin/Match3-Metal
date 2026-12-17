@@ -54,6 +54,7 @@ struct GameSettingsSection: View {
                     Controller.Shuffle()
                 }
             }
+            Toggle("Show a hint after \(Int(IdleHint.Delay)) seconds without a move", isOn: $Controller.Hints)
             Toggle("Attract Mode (plays itself)", isOn: $Controller.Attract)
             if Controller.Is3D {
                 Toggle("Random rotation in Attract Mode (3D)", isOn: $Controller.AttractSpin)

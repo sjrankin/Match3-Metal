@@ -195,6 +195,77 @@ struct MeshBuilder {
         }
     }
 
+    /// The flat faces of a solid, each lit as one plane. Every face must look away from the origin.
+    ///
+    /// - Parameter Solid: The solid.
+    mutating func AddSolid(_ Solid: Polyhedron) {
+        for Face in Solid.Faces {
+            let Points = Face.map { Solid.Corners[$0] }
+            var Normal = simd_normalize(simd_cross(Points[1] - Points[0], Points[2] - Points[0]))
+            if simd_dot(Normal, Points[0]) < 0 { Normal = -Normal }
+            let Added = Points.map { AddVertex($0, Normal) }
+            for Index in 1..<(Added.count - 1) {
+                AddTriangle(Added[0], Added[Index], Added[Index + 1])
+            }
+        }
+    }
+
+    /// A smooth ring around the z axis.
+    ///
+    /// - Parameters:
+    ///   - Radius: From the middle of the ring to the middle of its tube.
+    ///   - Tube: The tube's radius.
+    ///   - Segments: How many slices go around the ring.
+    ///   - Sides: How many go around the tube.
+    mutating func AddTorus(Radius: Float, Tube: Float, Segments: Int = 48, Sides: Int = 24) {
+        let First = UInt32(Vertices.count)
+        for Segment in 0...Segments {
+            let Round = 2 * Float.pi * Float(Segment) / Float(Segments)
+            let Out = SIMD3<Float>(cos(Round), sin(Round), 0)
+            for Side in 0...Sides {
+                let Around = 2 * Float.pi * Float(Side) / Float(Sides)
+                let Normal = Out * cos(Around) + SIMD3<Float>(0, 0, sin(Around))
+                _ = AddVertex(Out * Radius + Normal * Tube, Normal)
+            }
+        }
+        let Row = UInt32(Sides + 1)
+        for Segment in 0..<UInt32(Segments) {
+            for Side in 0..<UInt32(Sides) {
+                let A = First + Segment * Row + Side
+                AddQuad(A, A + Row, A + Row + 1, A + 1)
+            }
+        }
+    }
+
+    /// An egg standing on its broader end.
+    ///
+    /// - Parameters:
+    ///   - Segments: How many slices go around.
+    ///   - Rings: How many bands go from top to bottom.
+    mutating func AddEgg(Segments: Int = 40, Rings: Int = 24) {
+        let First = UInt32(Vertices.count)
+        for Ring in 0...Rings {
+            let Down = Float.pi * Float(Ring) / Float(Rings)
+            let Spot = Looks.EggProfile(Down)
+            // The normal is across the profile's direction at this point.
+            let Ahead = Looks.EggProfile(Down + 0.001) - Looks.EggProfile(Down - 0.001)
+            let Across = simd_normalize(SIMD2(-Ahead.y, Ahead.x))
+            for Segment in 0...Segments {
+                let Round = 2 * Float.pi * Float(Segment) / Float(Segments)
+                let Out = SIMD3<Float>(sin(Round), 0, cos(Round))
+                _ = AddVertex(Out * Spot.x + [0, Spot.y, 0], Out * Across.x + [0, Across.y, 0])
+            }
+        }
+        let Row = UInt32(Segments + 1)
+        for Ring in 0..<UInt32(Rings) {
+            for Segment in 0..<UInt32(Segments) {
+                let A = First + Ring * Row + Segment
+                if Ring > 0 { AddTriangle(A, A + Row, A + 1) }
+                if Ring < UInt32(Rings) - 1 { AddTriangle(A + 1, A + Row, A + Row + 1) }
+            }
+        }
+    }
+
     /// A flat polygon facing +z, seen from both sides.
     ///
     /// - Parameter Corners: The corners of the shard's outline.
@@ -240,6 +311,12 @@ extension MeshBuilder {
             AddJoinedCube(Mask: Mask, Shell: Shell)
         case .JoinedCylinder(let Mask, let Shell):
             AddJoinedCylinder(Mask: Mask, Shell: Shell)
+        case .Solid(let Shape):
+            if let Solid = Polyhedron.All[Shape] { AddSolid(Solid) }
+        case .Torus(let Shell):
+            AddTorus(Radius: Looks.TorusRadius, Tube: Looks.TorusTube + (Shell ? Size * (Looks.OutlineScale - 1) / 2 : 0))
+        case .Egg:
+            AddEgg()
         case .Rod:
             AddCylinder(Radius: 0.5, YLow: -0.5, YHigh: 0.5)
         case .ShardSquare:

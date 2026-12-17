@@ -308,6 +308,8 @@ final class Renderer {
         DrawSprites(List.BlendedSprites, Encoder)
         Encoder.setRenderPipelineState(Pipelines.SpriteAdd)
         DrawSprites(List.AdditiveSprites, Encoder)
+        Encoder.setRenderPipelineState(Pipelines.SpriteBlend)
+        DrawSprites(List.SymbolSprites, Encoder)
         // The veil filters the pieces; the Blockers' lights and the lightning are drawn over it, at full strength.
         // It covers the board at any angle, so nothing hides any part of it.
         Encoder.setDepthStencilState(Pipelines.DepthOff)

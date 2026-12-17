@@ -13,7 +13,7 @@ import Foundation
 extension UserDefaults {
     enum GameKey: String {
         case BoardType, Background, PlayMode, Width, Height, Colors, Blockers, BoardLayout, CubeWidth, CubeHeight, CubeDepth
-        case BlockShape, RemovalSpeed, Lightning, BlockerZaps, Specular, Metallic, RemovalEffect, GameOverEffect, FrameRate, AttractSpin
+        case BlockShape, RemovalSpeed, Lightning, BlockerZaps, Specular, Metallic, RemovalEffect, GameOverEffect, FrameRate, AttractSpin, ColorblindColors, PieceSymbols, Hints
     }
 
     /// The saved value for `Key`, or `Default` if none is saved or it has another type.

@@ -211,6 +211,7 @@ class BoardScene: StaticCollider {
             Yaw = (Yaw + AutoYawRate * Delta).WrappedAngle
             Tilt = sin(AutoClock * Self.AutoTiltRate) * Self.AutoTiltSwing
         }
+        Flyers.Eye = Camera.Position
         Flyers.Advance(Delta, Board: self)
         let Board = Matrix
         for Item in Dying {
@@ -308,17 +309,33 @@ class BoardScene: StaticCollider {
     ///   - Speed: Units it covers a second.
     ///   - IsNew: Whether it has just been created and should grow in.
     ///   - MinimumTime: The least seconds the move may take.
-    func Walk(_ Node: PieceNode, Points: [SIMD3<Float>], Speed: Float, IsNew: Bool, MinimumTime: Float = 0) {
+    ///   - Arrivals: If given, the seconds at which the piece reaches each point (the first: when it appears), in place of `Speed`.
+    ///   - StepTime: With `Arrivals`, the seconds it takes to go from one point to the next.
+    func Walk(_ Node: PieceNode, Points: [SIMD3<Float>], Speed: Float, IsNew: Bool, MinimumTime: Float = 0,
+              Arrivals: [Float] = [], StepTime: Float = 0) {
         var Lengths: [Float] = [0]
         for Index in Points.indices.dropFirst() {
             Lengths.append(Lengths[Index - 1] + simd_distance(Points[Index], Points[Index - 1]))
         }
         let Total = Lengths.last ?? 0
-        let Duration = Total > 0 ? Total / Speed : MinimumTime
+        let Timed = Arrivals.count == Points.count
+        let Duration = Timed ? Arrivals.last ?? 0 : (Total > 0 ? Total / Speed : MinimumTime)
+        let Appears = Timed ? Arrivals.first ?? 0 : 0
         let StartScale: Float = IsNew ? (Total > 0 ? 0.7 : 0.01) : 1
-        Node.Scale = StartScale
+        // A piece still waiting its turn to come in is not drawn.
+        Node.Scale = Appears > 0 ? 0 : StartScale
+        if Timed { Node.Position = Points[0] }
         PendingTweens += 1
         Anim.Run(Double(Duration), Step: { Progress in
+            if Timed {
+                let Time = Duration * Progress
+                if IsNew {
+                    let Grown = min(max((Time - Appears) / max(Duration - Appears, 0.001), 0), 1)
+                    Node.Scale = Time < Appears ? 0 : StartScale + (1 - StartScale) * Grown
+                }
+                Node.Position = Points.Position(At: Time, Arrivals: Arrivals, StepTime: StepTime)
+                return
+            }
             if IsNew { Node.Scale = StartScale + (1 - StartScale) * Progress }
             guard Total > 0 else { return }
             let Along = Total * Progress
@@ -650,9 +667,12 @@ class BoardScene: StaticCollider {
     private func DrawNode(_ Node: PieceNode, Board: simd_float4x4, Into List: inout RenderList) {
         let Model = Board * Node.LocalMatrix
         Styles.Draw(Kind: Node.Kind, Model: Model, JoinMask: Node.JoinMask, BridgeBits: OwnedBridges,
-                    HintTint: Node.Hinted ? Styles.Shown[Node.Kind] : nil, Into: &List)
+                    HintTint: Node.Hinted ? Styles.Shown[Node.Kind] : nil, Counting: Node.Count > 0, Into: &List)
         if Node.Count > 0 {
-            List.Labels.append(LabelInstance(Position: Model.TransformPoint([0, 0, Looks.BlockSize / 2 + 0.05]), Text: "\(Node.Count)"))
+            // With a symbol in the upper left, the number moves down and to the right.
+            let Aside: Float = Styles.ShownSymbol(Node.Kind) == nil ? 0 : 0.14
+            List.Labels.append(LabelInstance(Position: Model.TransformPoint([Aside, -Aside, Looks.BlockSize / 2 + 0.05]),
+                                             Text: "\(Node.Count)"))
         }
     }
 
@@ -708,6 +728,8 @@ class BoardScene: StaticCollider {
 
     /// How far back the camera stands where the view's shape is not considered.
     var FrameDistance: Float { 25 }
+    /// Half the board's diagonal.
+    var Radius: Float { 8 }
     /// Where the camera looks on this board.
     var FrameMiddle: SIMD3<Float> { Center }
 

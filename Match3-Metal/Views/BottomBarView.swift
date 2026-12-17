@@ -39,8 +39,7 @@ struct BottomBarView: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: !AtSide, vertical: true)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.extraLarge)
+            .buttonStyle(.Aqua)
             .font(.largeTitle)
     }
 }

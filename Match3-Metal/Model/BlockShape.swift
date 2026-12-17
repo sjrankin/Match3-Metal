@@ -9,6 +9,8 @@
 /// The piece shapes. New shapes go on the end, so a remembered shape keeps meaning the same thing.
 enum BlockShape: Int, CaseIterable, Identifiable {
     case Cube, Sphere, Cone, Cylinder, Glow, RoundedCube, JoinedCubes, JoinedSpheres, JoinedCylinders, JoinedGlow, Wireframe
+    case TriangularPrism, Torus, HexagonalPyramid, HexagonalPrism, Tetrahedron, Icosidodecahedron, Octahedron, Dodecahedron,
+         SmallStellatedDodecahedron, Egg
 
     /// Identifies the shape.
     var id: Int { rawValue }
@@ -27,6 +29,16 @@ enum BlockShape: Int, CaseIterable, Identifiable {
         case .JoinedCylinders: "Joined Cylinders"
         case .JoinedGlow: "Joined Glow"
         case .Wireframe: "Wireframe"
+        case .TriangularPrism: "Triangular Prism"
+        case .Torus: "Torus"
+        case .HexagonalPyramid: "Hexagonal Pyramid"
+        case .HexagonalPrism: "Hexagonal Prism"
+        case .Tetrahedron: "Regular Tetrahedron"
+        case .Icosidodecahedron: "Icosidodecahedron"
+        case .Octahedron: "Octahedron"
+        case .Dodecahedron: "Dodecahedron"
+        case .SmallStellatedDodecahedron: "Small Stellated Dodecahedron"
+        case .Egg: "Egg"
         }
     }
 

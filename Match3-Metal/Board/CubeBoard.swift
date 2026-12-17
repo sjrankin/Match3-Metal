@@ -80,7 +80,7 @@ final class CubeBoard: BoardScene {
     var HalfExtents: SIMD3<Float> { Size * Looks.Pitch / 2 }
 
     /// Half the cube's diagonal.
-    var Radius: Float { simd_length(HalfExtents) }
+    override var Radius: Float { simd_length(HalfExtents) }
 
     /// The cube-space position of a cell's center; also right for cells just off the cube.
     ///
@@ -571,26 +571,21 @@ final class CubeBoard: BoardScene {
         Flyers.BlowApart(Entries, Effect: GameOverEffect)
     }
 
-    /// Attract Mode's move: a face chosen at random among those with a playable group touching them, then the largest such group
-    /// on it (a random one among equals).
+    /// Attract Mode's move: the playable group with the piece nearest the camera, among the pieces the camera can see. When no
+    /// group is in view, any playable group.
     override func AttractStep() {
         guard !Busy, !InputLocked, let Model else { return }
         let Groups = Model.PlayableGroups()
-        let Faces = CubeModel.Face.allCases.filter { Face in
-            Groups.contains { Group in Group.contains { Model.OnFace($0, Face) } }
-        }
-        guard let Face = Faces.randomElement() else { return }
-        var Best: [[CubeCell]] = []
-        var BestSize = 0
-        for Group in Groups where Group.contains(where: { Model.OnFace($0, Face) }) {
-            if Group.count > BestSize {
-                Best = [Group]
-                BestSize = Group.count
-            } else if Group.count == BestSize {
-                Best.append(Group)
+        // The camera, in the board's own space.
+        let Eye = Rotation.inverse.act(Camera.Position - Center)
+        let Nearest = Groups.Nearest { Cell in
+            let Toward = Eye - CellPosition(Cell)
+            let Seen = CubeModel.Face.allCases.contains { Face in
+                Model.OnFace(Cell, Face) && simd_dot(Face.Normal, Toward - Face.Normal * Looks.Pitch / 2) > 0
             }
+            return Seen ? simd_length(Toward) : nil
         }
-        if let First = Best.randomElement()?.first {
+        if let First = (Nearest ?? Groups.randomElement())?.first {
             TapCell(First)
         }
     }

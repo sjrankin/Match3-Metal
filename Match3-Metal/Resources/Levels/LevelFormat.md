@@ -50,8 +50,9 @@ an unplayable map) drops that level, is printed to the console and is counted un
 | `Colors` | 3 to 8 groups (colors) dealt. Required. |
 | `Goals` | Required. Each `{ "Group": color, "Remove": pieces }`; groups are numbered as the colors are: 0 red, 1 green, 2 blue, 3 cyan, 4 yellow, 5 magenta. |
 | `Turns` / `Time` | Turns allowed in Turn mode, seconds in Timed mode. Left out, they are worked out from the goal and the board size. |
-| `Shape` | Optional piece shape by name (Cube, Sphere, Cone, Cylinder, Glow, Rounded Cube, Joined Cubes, Joined Spheres, Joined Cylinders, Joined Glow, Wireframe). |
+| `Shape` | Optional piece shape by name (Cube, Sphere, Cone, Cylinder, Glow, Rounded Cube, Joined Cubes, Joined Spheres, Joined Cylinders, Joined Glow, Wireframe, Triangular Prism, Torus, Hexagonal Pyramid, Hexagonal Prism, Regular Tetrahedron, Icosidodecahedron, Octahedron, Dodecahedron, Small Stellated Dodecahedron, Egg). |
 | `RemovalEffect` | Optional: Fly Away, Mini Me, Explode, Disappear, Spin and Shrink, Spin then Vanish, Puff of Smoke, Glowing Hot. |
+| `AutoRotate` | Optional, `true` or `false` (the default): whether the board turns by itself while the level is played. Starting a level sets Auto Rotate to this; Settings can still change it during the game. |
 | `Map` | Required. One text row per board row, top first; 3 to 20 cells each way; a short row is finished with gaps. Gaps can be anywhere (in the middle, or splitting the board into separate areas of play); at least three open cells must touch somewhere, so a group can form. |
 | `Flow` | Optional. Rows of text like the map, giving the way pieces move in each cell (below). |
 | `Links` | Optional. Cells whose pieces go to a cell somewhere else (below). |
@@ -66,6 +67,9 @@ one character, and its value is `{ "Type": "Gap" | "Blocker" | "Piece", "Group":
 is a Piece. `Group` left out means a random group; `Count` left out (or 0) means no countdown.
 
 ### Countdowns
+
+**Countdowns are turned off for now** (`BoardModel.CountdownsEnabled`): a `Count` in a level file is still read and checked, but the
+piece is dealt without one. What follows is how they work when on.
 
 A piece with a `Count` shows the number on it. Every time a group touching it along a side is removed, the number goes down by one (once per
 group, however many of the group's pieces touch it); at 0 the piece is removed with the level's removal effect. A tap on the piece's own group

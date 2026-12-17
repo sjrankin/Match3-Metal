@@ -22,6 +22,26 @@ final class Looks {
     /// A bridge's width as a fraction of a piece's.
     private static let BridgeFraction: Float = 0.99
     private static let GlowBridgeSteps = 3
+    /// A point on an egg's outline: how far out from its axis (x) and how high (y), `Down` radians from the top. The top is
+    /// the narrower end.
+    ///
+    /// - Parameter Down: From 0 at the top to pi at the bottom.
+    static func EggProfile(_ Down: Float) -> SIMD2<Float> {
+        SIMD2(0.39 * sin(Down) * (1 - 0.13 * cos(Down)), 0.48 * cos(Down))
+    }
+
+    /// A torus, from its middle to the middle of its tube, and the tube's radius.
+    static let TorusRadius: Float = 0.285
+    static let TorusTube: Float = 0.195
+    /// The size of a floating symbol: inside a wireframe, and in a glow, which has nothing around it to crowd the symbol.
+    private static let SymbolSpriteSize: Float = 0.55
+    private static let GlowSymbolSpriteSize: Float = 0.9
+    /// How a symbol is placed, as the shader reads it from the pattern's `w`; 0 paints it on each face.
+    static let ConeMark: Float = 1
+    static let SphereMark: Float = 2
+    static let RodMark: Float = 3
+    /// How far up and to the left a counting piece's floating symbol goes.
+    private static let SymbolAside: Float = 0.22
     private static let MatteRoughness: Float = 0.45
     private static let SpecularRoughness: Float = 0.14
     private static let MetalRoughness: Float = 0.26
@@ -34,6 +54,25 @@ final class Looks {
         [0.95, 0.85, 0.20], [0.85, 0.30, 0.80], [0.55, 0.35, 0.20], [0.95, 0.55, 0.15],
     ]
 
+    /// sRGB. Chosen so the groups can be told apart with red-green or blue-yellow color blindness: they differ in lightness as
+    /// well as hue, and the first ones dealt differ the most. In order: blue, ice white, dark red, orange, sky blue, violet,
+    /// mauve, yellow.
+    static let ColorblindPalette: [SIMD3<Float>] = [
+        [0.37, 0.44, 1.00], [0.86, 0.99, 1.00], [0.54, 0.13, 0.11], [0.91, 0.54, 0.00],
+        [0.17, 0.77, 1.00], [0.33, 0.21, 0.63], [0.62, 0.40, 0.51], [1.00, 0.83, 0.20],
+    ]
+
+    /// The colors the groups are given, before any Malicious switch.
+    ///
+    /// - Parameter Colorblind: Whether the colorblind-friendly colors are wanted.
+    static func Colors(Colorblind: Bool) -> [SIMD3<Float>] {
+        Colorblind ? ColorblindPalette : Palette
+    }
+
+    /// Whether the colorblind-friendly colors are in use.
+    var Colorblind = false
+    /// Whether pieces are marked with their group's symbol.
+    var Symbols = false
     /// The shape pieces are drawn with.
     var CurrentShape = BlockShape.Cube
     /// Whether pieces have shiny highlights.
@@ -67,11 +106,12 @@ final class Looks {
         Order = Fresh
     }
 
-    /// The color group `Kind` shows, after the Malicious color switches.
+    /// The color group `Kind` shows, from the chosen palette and after the Malicious color switches.
     ///
     /// - Parameter Kind: The color group.
     func ShownColor(_ Kind: Int) -> SIMD3<Float> {
-        var Result = Scrambled ? Self.Palette[Order[Kind]] : Self.Palette[Kind]
+        let Base = Self.Colors(Colorblind: Colorblind)
+        var Result = Scrambled ? Base[Order[Kind]] : Base[Kind]
         if Faded {
             let Gray = SIMD3<Float>(repeating: Result.Luminance)
             Result = Gray.Mixed(Result, Self.FadedKeep)
@@ -80,7 +120,16 @@ final class Looks {
         return Result
     }
 
-    /// Works out the shown colors again after a switch changes.
+    /// The symbol group `Kind` is marked with, or nil for none. A symbol goes with its color: it is swapped around when the colors
+    /// are, and hidden while the Malicious switches take the color away.
+    ///
+    /// - Parameter Kind: The color group.
+    func ShownSymbol(_ Kind: Int) -> PieceSymbol? {
+        guard Symbols, !Faded, !AllWhite else { return nil }
+        return PieceSymbol(rawValue: Scrambled ? Order[Kind] : Kind)
+    }
+
+    /// Works out the shown colors again after a setting changes.
     func RefreshColors() {
         Shown = Self.Palette.indices.map { ShownColor($0) }
     }
@@ -110,6 +159,10 @@ final class Looks {
         case .JoinedCubes: JoinMask == 0 ? .Cube : .JoinedCube(Mask: JoinMask, Shell: Shell)
         case .JoinedCylinders: JoinMask == 0 ? .Cylinder : .JoinedCylinder(Mask: JoinMask, Shell: Shell)
         case .Glow, .JoinedGlow: nil
+        case .Torus: .Torus(Shell: Shell)
+        case .Egg: .Egg
+        case .TriangularPrism, .HexagonalPyramid, .HexagonalPrism, .Tetrahedron, .Icosidodecahedron, .Octahedron, .Dodecahedron,
+             .SmallStellatedDodecahedron: .Solid(Shape)
         }
     }
 
@@ -118,9 +171,10 @@ final class Looks {
     /// - Parameter Shape: The piece shape.
     private func PatternNumbers(_ Shape: BlockShape) -> SIMD4<Float> {
         switch Shape {
-        case .Sphere, .JoinedSpheres: [HintPattern.Stripes.rawValue, 32, 0, 0]
+        case .Sphere, .JoinedSpheres, .Egg: [HintPattern.Stripes.rawValue, 32, 0, 0]
         case .Cylinder, .JoinedCylinders: [HintPattern.Drum.rawValue, 32, Self.BlockSize / 2 / 6, 0]
-        case .Cone, .Cube, .JoinedCubes, .Wireframe: [HintPattern.Checker3D.rawValue, Self.BlockSize / 8, 0, 0]
+        case .Cone, .Cube, .JoinedCubes, .Wireframe, .Torus, .TriangularPrism, .HexagonalPyramid, .HexagonalPrism, .Tetrahedron,
+             .Icosidodecahedron, .Octahedron, .Dodecahedron, .SmallStellatedDodecahedron: [HintPattern.Checker3D.rawValue, Self.BlockSize / 8, 0, 0]
         default: [HintPattern.FaceChecker.rawValue, 5, 0, 0]
         }
     }
@@ -149,13 +203,16 @@ final class Looks {
     ///   - HintTint: The hint pattern's color, or nil if not hinted.
     ///   - Fading: How faded the piece is, or nil if solid.
     ///   - Emission: Light the piece gives off.
+    ///   - Counting: Whether a countdown number is drawn over the middle of the piece, so its symbol has to move aside.
     ///   - List: The render list to add to.
     func Draw(Kind: Int, Model: simd_float4x4, JoinMask: Int = 0, BridgeBits: Int = 0, HintTint: SIMD3<Float>? = nil,
-              Fading: Fade? = nil, Emission: SIMD3<Float> = .zero, Into List: inout RenderList) {
+              Fading: Fade? = nil, Emission: SIMD3<Float> = .zero, Counting: Bool = false,
+              Into List: inout RenderList) {
         let Shape = CurrentShape
         let Color = Shown[Kind].Linear
         if Shape.IsGlow {
             DrawGlow(Color: Color, Model: Model, Bits: JoinMask & BridgeBits, Alpha: Fading?.Body ?? 1, Into: &List)
+            AddSymbolSprite(Kind, Model: Model, Alpha: Fading?.Body ?? 1, Counting: Counting, Into: &List)
             return
         }
         guard let Key = BodyKey(Shape, JoinMask, Shell: false), let ShellKey = BodyKey(Shape, JoinMask, Shell: true) else { return }
@@ -173,8 +230,20 @@ final class Looks {
             Body.Color = SIMD4(HintTint.Linear, Alpha)
             Body.Pattern = PatternNumbers(Shape)
         }
+        // A wireframe has no faces to mark, so its symbol floats inside it. On the others the shader paints it on the faces: the
+        // emission's w is the symbol's number plus one, negated to move it to a corner.
+        if Shape == .Wireframe || Shape == .Torus {
+            AddSymbolSprite(Kind, Model: Model, Alpha: Alpha, Counting: Counting, Into: &List)
+        } else if let Symbol = ShownSymbol(Kind) {
+            Body.Emission.w = Float(Symbol.rawValue + 1) * (Counting ? -1 : 1)
+        }
+        // How the shader has to place the symbol. (The hint patterns leave `w` unused.) A cone narrows toward the top, so its
+        // symbol sits lower and is smaller. A sphere has no faces, so its symbol turns to face the viewer.
+        if Shape == .Cone { Body.Pattern.w = Self.ConeMark }
+        // The many-faced solids are marked like spheres: a symbol across several faces still reads as one, seen head on.
+        if Shape == .Sphere || Shape == .JoinedSpheres || Shape == .Egg || Key == .Solid(Shape) { Body.Pattern.w = Self.SphereMark }
         // The joined meshes have their own slightly bigger shells; every other edge is the body scaled up.
-        let IsShellMesh = Shape == .Wireframe || (JoinMask != 0 && (Shape == .JoinedCubes || Shape == .JoinedCylinders))
+        let IsShellMesh = Shape == .Wireframe || Shape == .Torus || (JoinMask != 0 && (Shape == .JoinedCubes || Shape == .JoinedCylinders))
         let EdgeModel = IsShellMesh ? Model : Model * simd_float4x4(Scale: .init(repeating: Self.OutlineScale))
         if let Fading {
             List.Transparent.append((Key, Body, true, 1))
@@ -210,11 +279,32 @@ final class Looks {
             }
             let Place = Model * simd_float4x4(Position: Axis * Self.Pitch / 2, Rotation: Turn)
             var Rod = Body
+            // A rod covers part of the spheres at both its ends, so it carries their symbol on across itself.
+            Rod.Pattern.w = Self.RodMark
             Rod.Model = Place * simd_float4x4(Scale: [Width, Self.Pitch, Width])
             List.AddOpaque(.Rod, Rod)
             let Edge = Width * Self.OutlineScale
             List.AddOutline(.Rod, Place * simd_float4x4(Scale: [Edge, Self.Pitch, Edge]))
         }
+    }
+
+    /// Adds the symbol of a piece that has no faces to paint it on, as a mark that faces the camera.
+    ///
+    /// - Parameters:
+    ///   - Kind: The color group.
+    ///   - Model: The piece-to-world transform.
+    ///   - Alpha: How opaque the mark is.
+    ///   - Counting: Whether the mark has to leave the middle to a countdown number.
+    ///   - List: The render list to add to.
+    private func AddSymbolSprite(_ Kind: Int, Model: simd_float4x4, Alpha: Float, Counting: Bool, Into List: inout RenderList) {
+        guard let Symbol = ShownSymbol(Kind) else { return }
+        let Scale = simd_length(SIMD3(Model.columns.0.x, Model.columns.0.y, Model.columns.0.z))
+        let Width = (CurrentShape.IsGlow ? Self.GlowSymbolSpriteSize : Self.SymbolSpriteSize) * Scale * (Counting ? 0.65 : 1)
+        let Aside = Counting ? Self.SymbolAside * Scale : 0
+        // A torus's hole is too small to hold the symbol, so it goes just in front of the ring.
+        let Spot = CurrentShape == .Torus ? Model.TransformPoint([0, 0, Self.TorusTube + 0.14]) : Model.Translation
+        List.SymbolSprites.append(SpriteInstance(PositionSize: SIMD4(Spot, Width), Color: [1, 1, 1, Alpha],
+                                                 Params: [SpriteFalloff.Symbol.rawValue, Float(Symbol.rawValue), -Aside, Aside]))
     }
 
     /// A soft ball of light: a big faint halo plus a small bright core, and a streak of small glows toward joined neighbors.

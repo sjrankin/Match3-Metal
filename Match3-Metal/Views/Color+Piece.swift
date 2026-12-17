@@ -11,9 +11,11 @@ import SwiftUI
 extension Color {
     /// The real color of a piece group. (The goal badges keep it even while the Malicious color switches are on.)
     ///
-    /// - Parameter Kind: The color group.
-    init(Piece Kind: Int) {
-        let Value = Looks.Palette[Kind]
+    /// - Parameters:
+    ///   - Kind: The color group.
+    ///   - Colorblind: Whether the colorblind-friendly colors are in use.
+    init(Piece Kind: Int, Colorblind: Bool) {
+        let Value = Looks.Colors(Colorblind: Colorblind)[Kind]
         self.init(red: Double(Value.x), green: Double(Value.y), blue: Double(Value.z))
     }
 }

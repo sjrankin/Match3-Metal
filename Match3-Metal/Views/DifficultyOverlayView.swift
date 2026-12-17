@@ -31,7 +31,7 @@ struct DifficultyOverlayView: View {
                 }
                 .defaultScrollAnchor(.bottom)
                 Button(Controller.Difficulty.Running ? "Cancel" : "Close", action: Controller.CloseDifficultyTest)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.Aqua)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .foregroundStyle(.white)

@@ -16,6 +16,8 @@
 final class BoardModel {
     /// The fewest touching pieces that can be removed.
     static let MinimumGroupSize = 3
+    /// Whether levels may put countdowns on their pieces. Off for now: a level's numbered pieces are dealt as ordinary ones.
+    static let CountdownsEnabled = false
     /// The steps to a cell's four neighbors.
     static let Neighbors = [GridCell(0, -1), GridCell(0, 1), GridCell(-1, 0), GridCell(1, 0)]
     private static let MaxRounds = 20
@@ -36,6 +38,9 @@ final class BoardModel {
         let Piece: PieceData
         /// Every cell it passed through, first to last.
         let Path: [GridCell]
+        /// When it reaches each cell of the path, counted in steps of the refill, and for the first cell when it appears there.
+        /// Empty when every piece simply sets off at once.
+        var Times: [Int] = []
     }
 
     /// A piece's flight in a shuffle.
@@ -109,6 +114,10 @@ final class BoardModel {
     var Paths: [Int: [GridCell]] = [:]
     /// The piece that goes with each path being recorded, by id.
     var PathPieces: [Int: PieceData] = [:]
+    /// The step of the refill being worked out, while the refill is one that times its moves (see `Move.Times`).
+    var PathStep: Int?
+    /// The times that go with each path, by piece id.
+    private var PathTimes: [Int: [Int]] = [:]
     /// The order pieces first moved in, so results come out in a repeatable order.
     private var PathOrder: [Int] = []
 
@@ -475,7 +484,7 @@ final class BoardModel {
         }
         for Preset in PresetPieces where IsOpen(Preset.Cell.x, Preset.Cell.y) {
             let Kind = min(max(Preset.Kind, 0), ColorCount - 1)
-            SetPiece(Preset.Cell.x, Preset.Cell.y, NewPiece(Kind: Kind, Count: Preset.Count))
+            SetPiece(Preset.Cell.x, Preset.Cell.y, NewPiece(Kind: Kind, Count: Self.CountdownsEnabled ? Preset.Count : 0))
         }
     }
 
@@ -614,6 +623,8 @@ final class BoardModel {
         Paths.removeAll()
         PathPieces.removeAll()
         PathOrder.removeAll()
+        PathTimes.removeAll()
+        PathStep = nil
     }
 
     /// Records the path `Piece` takes.
@@ -625,6 +636,10 @@ final class BoardModel {
         if Paths[Piece.Id] == nil { PathOrder.append(Piece.Id) }
         Paths[Piece.Id] = Cells
         PathPieces[Piece.Id] = Piece
+        if let PathStep {
+            // A single cell is a piece already on the board; a longer start is a new one coming in during this step.
+            PathTimes[Piece.Id] = Cells.count == 1 ? [0] : Cells.indices.map { PathStep + $0 }
+        }
     }
 
     /// Adds one step to the path of `Piece`.
@@ -636,6 +651,9 @@ final class BoardModel {
     func RecordMove(_ Piece: PieceData, _ From: GridCell, _ To: GridCell) {
         if Paths[Piece.Id] == nil { StartPath(Piece, [From]) }
         Paths[Piece.Id]?.append(To)
+        if let PathStep, let Last = PathTimes[Piece.Id]?.last {
+            PathTimes[Piece.Id]?.append(max(PathStep, Last) + 1)
+        }
     }
 
     /// The recorded paths as moves, with each cell passed through `Transform`.
@@ -644,7 +662,7 @@ final class BoardModel {
     func CollectMoves(_ Transform: (GridCell) -> GridCell) -> [Move] {
         PathOrder.compactMap { Id in
             guard let Piece = PathPieces[Id], let Path = Paths[Id] else { return nil }
-            return Move(Piece: Piece, Path: Path.map(Transform))
+            return Move(Piece: Piece, Path: Path.map(Transform), Times: PathTimes[Id] ?? [])
         }
     }
 

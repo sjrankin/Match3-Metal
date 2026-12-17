@@ -21,6 +21,8 @@ extension GameController {
     /// Starts a new game on the board being played, with its own size.
     func StartGame() {
         SequenceId += 1
+        // The last board's "Game over": the wait that would have taken it down gives up once a new game begins.
+        AttractGameOver = false
         if Malicious.contains(.Swap) {
             // A new game, a new swap of the colors.
             Styles.Reshuffle(Groups: ActiveGroups)
@@ -38,6 +40,9 @@ extension GameController {
             Board2D.NewGame(Width: Level.Dimensions.x, Height: Level.Dimensions.y, Colors: Level.ColorCount,
                             Blockers: Level.PresetBlockers.count, PresetBlockers: Level.PresetBlockers, Gaps: Level.PresetGaps,
                             PresetPieces: Level.PresetPieces, Flow: Level.Flow)
+            // The level says whether its board turns, whatever was going on before. The Malicious lock still holds it still.
+            AutoRotate = Level.AutoRotate && !Malicious.contains(.Turn)
+            if !AutoRotate { Board2D.Recenter() }
             return
         }
         ApplyLevelLook(nil)
@@ -158,8 +163,9 @@ extension GameController {
         SetBoard()
     }
 
-    /// The Play button: starts the level to resume.
+    /// The Play button: starts the level to resume. Auto Rotate goes off, unless that level asks for it.
     func Play() {
+        Recenter()
         SelectLevel(Levels.Count > 0 ? min(ResumeLevel, Levels.Count - 1) : -1)
     }
 

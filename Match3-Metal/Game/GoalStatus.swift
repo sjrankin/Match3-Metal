@@ -12,6 +12,10 @@ struct GoalStatus: Equatable, Identifiable {
     let Kind: Int
     /// How many of its pieces are still to be removed.
     let Remaining: Int
+    /// Whether it is shown in the colorblind-friendly colors.
+    let Colorblind: Bool
+    /// The symbol that marks the group's pieces, or nil when symbols are off.
+    let Symbol: PieceSymbol?
 
     /// Identifies the goal by its color group.
     var id: Int { Kind }

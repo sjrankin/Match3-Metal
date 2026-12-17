@@ -49,6 +49,14 @@ final class FlyerSystem {
     let Styles: Looks
     /// How fast removed pieces leave, as a multiple of the base launch speed.
     var RemovalSpeed: Float = 1
+    /// Where the camera is, which flying pieces bounce off; nil for no camera.
+    var Eye: SIMD3<Float>?
+    /// Where the camera was on the last advance.
+    private var LastEye: SIMD3<Float>?
+    /// How fast the camera is moving.
+    private var EyeVelocity = SIMD3<Float>.zero
+    /// A camera that moves faster than this has jumped, not flown.
+    private static let FastestCamera: Float = 60
     /// The bodies in flight.
     private(set) var Flyers: [FlyingBody] = []
     private var SeenEpoch = 0
@@ -218,6 +226,12 @@ final class FlyerSystem {
             Burst.Age += Delta
         }
         SmokeBursts.removeAll { $0.Age >= $0.Life }
+        if let Eye, let LastEye, Delta > 0, simd_distance(Eye, LastEye) < Self.FastestCamera * Delta {
+            EyeVelocity = (Eye - LastEye) / Delta
+        } else {
+            EyeVelocity = .zero
+        }
+        LastEye = Eye
         if Flyers.isEmpty {
             Accumulated = 0
             return
@@ -249,6 +263,11 @@ final class FlyerSystem {
         }
         // Pieces push each other first, and the board has the last word: pressed by a heap, one must not end up inside it.
         CollidePairs()
+        if let Eye {
+            for Index in Flyers.indices {
+                Flyers[Index].Strike(Camera: Eye, Moving: EyeVelocity)
+            }
+        }
         for Index in Flyers.indices where !Flyers[Index].Asleep {
             Flyers[Index].Collide(Board)
         }

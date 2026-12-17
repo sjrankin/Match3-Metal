@@ -27,7 +27,7 @@ struct ReplayPromptView: View {
             Button("No") {
                 Controller.AnswerReplay(false)
             }
-            .tint(Color(white: 0.35))
+            .buttonStyle(.Aqua(.Clear))
         }
         .padding(Stacked ? [] : .all)
         .background(Color(red: 0.13, green: 0.14, blue: 0.17).opacity(0.92), in: .rect(cornerRadius: 16))

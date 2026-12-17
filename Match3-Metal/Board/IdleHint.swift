@@ -10,6 +10,7 @@ import simd
 
 /// The idle hint: after `Delay` seconds with no player input - and not in Attract Mode, and not while the board is busy - the
 /// largest playable group is painted with a pattern in black and the group's color, with no lighting. Any tap on a piece clears it.
+/// The player can turn hints off.
 struct IdleHint {
     /// Seconds without activity before a hint shows.
     static let Delay: Float = 20
@@ -17,6 +18,8 @@ struct IdleHint {
     static let SphereSpinRate: Float = 1
 
     private var IdleTime: Float = 0
+    /// Whether the player wants hints.
+    var Enabled = true
     /// The pieces being hinted at.
     private(set) var Hinted: [PieceNode] = []
 
@@ -43,7 +46,7 @@ struct IdleHint {
                 Node.Rotation = Node.Rotation * Turn
             }
         }
-        if !Allowed {
+        if !Allowed || !Enabled {
             IdleTime = 0
             Clear()
             return false

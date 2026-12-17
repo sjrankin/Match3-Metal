@@ -8,7 +8,8 @@
 
 import SwiftUI
 
-/// The gear that opens Settings, and on a Mac the screenshot button under it. Both wait while "Replay?" is being asked.
+/// The gear that opens Settings, on a Mac the screenshot button under it, and in Attract Mode the tour button under those. All
+/// wait while "Replay?" is being asked.
 struct CornerButtonsView: View {
     /// The game the buttons act on.
     let Controller: GameController
@@ -25,11 +26,17 @@ struct CornerButtonsView: View {
             }
             .help("Save a screenshot to your Pictures folder")
             #endif
+            if Controller.Attract {
+                Button(Controller.Touring ? "End Tour" : "Tour the Board", systemImage: "airplane") {
+                    Controller.ToggleTour()
+                }
+                #if os(macOS)
+                .help(Controller.Touring ? "Put the camera back" : "Fly the camera around and into the board")
+                #endif
+            }
         }
         .labelStyle(.iconOnly)
-        .buttonStyle(.borderedProminent)
-        .tint(Color(white: 0.15))
-        .foregroundStyle(.white)
+        .buttonStyle(.Aqua(.Clear))
         .font(.title)
         .disabled(Controller.ReplayPromptVisible)
     }

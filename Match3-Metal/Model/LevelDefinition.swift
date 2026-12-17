@@ -39,6 +39,8 @@ final class LevelDefinition {
     var Shape: BlockShape?
     /// The removal effect the level asks for, if any.
     var Effect: RemovalEffect?
+    /// Whether the board turns by itself while the level is played.
+    var AutoRotate = false
 
     /// 1 (easiest) to 10 (hardest).
     var Difficulty = MinDifficulty {

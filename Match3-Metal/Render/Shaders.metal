@@ -93,6 +93,12 @@ struct MeshOut {
     float3 Local;
     /// The normal on the mesh.
     float3 LocalNormal;
+    /// The position on the mesh, before scaling.
+    float3 Object;
+    /// The middle of the instance in the world.
+    float3 Center [[flat]];
+    /// The instance's y axis in the world, as long as its scale: for a rod, from one piece's middle to the other's.
+    float3 Spine [[flat]];
     /// The base color.
     float4 Color [[flat]];
     /// Roughness, metallic, specular and clear coat.
@@ -124,6 +130,9 @@ vertex MeshOut MeshVertexShader(uint VertexId [[vertex_id]], uint InstanceId [[i
     float3 Scale = float3(length(Item.Model[0].xyz), length(Item.Model[1].xyz), length(Item.Model[2].xyz));
     Out.Local = In.Position.xyz * Scale;
     Out.LocalNormal = In.Normal.xyz;
+    Out.Object = In.Position.xyz;
+    Out.Center = Item.Model[3].xyz;
+    Out.Spine = Item.Model[1].xyz;
     Out.Color = Item.Color;
     Out.Surface = Item.Surface;
     Out.Emission = Item.Emission;
@@ -158,6 +167,147 @@ static float PatternShade(MeshOut In) {
     float2 Cell = floor(clamp(Across / 0.92 + 0.5, 0.0, 0.999) * In.Pattern.y);
     float Sum = Cell.x + Cell.y;
     return 1.0 - (Sum - 2.0 * floor(Sum / 2.0));
+}
+
+/// How far a point is outside a box centered on the origin (negative inside).
+///
+/// - Parameters:
+///   - P: The point.
+///   - Half: Half the box's width and height.
+static float BoxDistance(float2 P, float2 Half) {
+    float2 D = abs(P) - Half;
+    return length(max(D, 0.0)) + min(max(D.x, D.y), 0.0);
+}
+
+/// How far a point is outside a color group's symbol (negative inside). The symbol fills the square from -1 to 1, y up.
+///
+/// - Parameters:
+///   - Symbol: Which symbol, as `PieceSymbol` numbers them.
+///   - P: The point.
+static float SymbolDistance(int Symbol, float2 P) {
+    switch (Symbol) {
+    case 0: // Circle
+        return length(P) - 0.82;
+    case 1: { // Triangle
+        float2 Q = float2(abs(P.x), P.y + 0.12);
+        float Side = dot(Q - float2(0.0, 0.95), normalize(float2(0.866, 0.5)));
+        return max(Side, -Q.y - 0.475);
+    }
+    case 2: // Square
+        return BoxDistance(P, float2(0.72));
+    case 3: { // Star
+        const float2 K1 = float2(0.809017, -0.587785);
+        const float2 K2 = float2(-0.809017, -0.587785);
+        float2 Q = float2(abs(P.x), P.y);
+        Q -= 2.0 * max(dot(K1, Q), 0.0) * K1;
+        Q -= 2.0 * max(dot(K2, Q), 0.0) * K2;
+        Q.x = abs(Q.x);
+        Q.y -= 1.05;
+        float2 Edge = 0.48 * float2(0.587785, 0.809017) - float2(0, 1);
+        float Along = clamp(dot(Q, Edge) / dot(Edge, Edge), 0.0, 1.05);
+        return length(Q - Edge * Along) * sign(Q.y * Edge.x - Q.x * Edge.y);
+    }
+    case 4: // Cross
+        return min(BoxDistance(P, float2(0.9, 0.3)), BoxDistance(P, float2(0.3, 0.9)));
+    case 5: // Ring
+        return abs(length(P) - 0.66) - 0.22;
+    case 6: // Bars
+        return BoxDistance(float2(P.x, abs(P.y) - 0.42), float2(0.85, 0.22));
+    default: // Diamond
+        return (abs(P.x) / 0.68 + abs(P.y) - 1.0) * 0.56;
+    }
+}
+
+/// How much of a point is inside a symbol (x) and inside the symbol or the rim around it (y).
+///
+/// - Parameters:
+///   - Symbol: Which symbol.
+///   - P: The point.
+///   - Soft: How wide one pixel is, for smooth edges.
+static float2 SymbolCoverage(int Symbol, float2 P, float Soft) {
+    float D = SymbolDistance(Symbol, P);
+    return float2(1 - smoothstep(-Soft, Soft, D), 1 - smoothstep(-Soft, Soft, D - 0.2));
+}
+
+/// Where a point is around `Center` as the camera sees it: right and up across the line of sight to `Center`.
+///
+/// - Parameters:
+///   - World: The point.
+///   - Center: The middle it is measured from.
+///   - Frame: The frame's shared values.
+static float2 FacingPosition(float3 World, float3 Center, constant FrameUniforms &Frame) {
+    float3 View = normalize(Frame.CameraPosition.xyz - Center);
+    float3 Right = normalize(cross(Frame.CameraUp.xyz, View));
+    float3 Up = cross(View, Right);
+    return float2(dot(World - Center, Right), dot(World - Center, Up));
+}
+
+/// Paints a piece's symbol over its color, on whichever face of the piece this point belongs to: white with a black rim on dark
+/// colors, black with a white rim on light ones.
+///
+/// A sphere (marked 2 in the pattern's w) has the symbol facing the viewer, and the rods between joined spheres (3) carry it on
+/// across the part of each sphere they cover.
+///
+/// - Parameters:
+///   - In: The mesh vertex shader's output.
+///   - Frame: The frame's shared values.
+///   - Base: The color under the symbol.
+static float3 PaintSymbol(MeshOut In, constant FrameUniforms &Frame, float3 Base) {
+    float Number = In.Emission.w;
+    if (abs(Number) < 0.5) {
+        return Base;
+    }
+    float2 Across;
+    float Radius = 0.23;
+    // How far a corner symbol moves from the middle, and its size.
+    float2 Aside = float2(-0.23, 0.23);
+    float Small = 0.17;
+    // The pixel size comes from a position that has no seams.
+    float Pixel;
+    int Placing = int(In.Pattern.w + 0.5);
+    if (Placing >= 2) {
+        float Unit = length(In.Spine);
+        Across = FacingPosition(In.World, In.Center, Frame) / Unit;
+        if (Placing == 3) {
+            // A rod reaches from one piece's middle to the next one's. Which of the two symbols a point belongs to goes by how
+            // it looks from the camera: seen at a slant, the nearer piece in space can be the wrong one.
+            float2 Back = FacingPosition(In.World, In.Center - In.Spine * 0.5, Frame) / Unit;
+            float2 Ahead = FacingPosition(In.World, In.Center + In.Spine * 0.5, Frame) / Unit;
+            Across = length_squared(Back) < length_squared(Ahead) ? Back : Ahead;
+        }
+        Radius = 0.25;
+        Pixel = length(fwidth(In.World)) / Unit;
+    } else {
+        float3 N = In.LocalNormal;
+        float3 A = abs(N);
+        float3 P = In.Object;
+        if (A.z >= A.x && A.z >= A.y) {
+            Across = float2(N.z > 0 ? P.x : -P.x, P.y);
+        } else if (A.x >= A.y) {
+            Across = float2(N.x > 0 ? -P.z : P.z, P.y);
+        } else {
+            Across = float2(P.x, N.y > 0 ? -P.z : P.z);
+        }
+        // A cone narrows toward the top.
+        if (Placing == 1) {
+            Across.y += 0.19;
+            Radius = 0.17;
+            Aside = float2(-0.1, 0.1);
+            Small = 0.11;
+        }
+        Pixel = length(fwidth(In.Object));
+    }
+    if (Number < 0) {
+        // Up and to the left, clear of the countdown number.
+        Across -= Aside;
+        Radius = Small;
+    }
+    float Soft = Pixel / Radius * 0.6;
+    float2 Cover = SymbolCoverage(int(abs(Number) + 0.5) - 1, Across / Radius, Soft);
+    bool Light = dot(In.Color.rgb, float3(0.2126, 0.7152, 0.0722)) > 0.32;
+    float3 Ink = float3(Light ? 0.006 : 0.9);
+    float3 Rim = float3(Light ? 0.9 : 0.006);
+    return mix(mix(Base, Rim, Cover.y), Ink, Cover.x);
 }
 
 /// How many tiny facets face the half vector (the GGX distribution).
@@ -324,9 +474,9 @@ fragment float4 LitFragmentShader(MeshOut In [[stage_in]], constant FrameUniform
         return In.Color;
     }
     if (In.Pattern.x > 0.5) {
-        return float4(PatternShade(In) * In.Color.rgb, In.Color.a);
+        return float4(PaintSymbol(In, Frame, PatternShade(In) * In.Color.rgb), In.Color.a);
     }
-    float3 Color = Lit(In.Color.rgb, In.Surface, In.World, In.Normal, Frame, Lights, ShadowMap) + In.Emission.rgb;
+    float3 Color = Lit(PaintSymbol(In, Frame, In.Color.rgb), In.Surface, In.World, In.Normal, Frame, Lights, ShadowMap) + In.Emission.rgb;
     return float4(Color, In.Color.a);
 }
 
@@ -408,6 +558,8 @@ struct SpriteOut {
     float4 Color [[flat]];
     /// How the shape fades toward its edge.
     float Falloff [[flat]];
+    /// Which symbol a symbol sprite shows.
+    float Symbol [[flat]];
 };
 
 /// Turns a sprite into a square facing the camera.
@@ -422,12 +574,14 @@ vertex SpriteOut SpriteVertexShader(uint VertexId [[vertex_id]], uint InstanceId
     float2 Corner = float2(VertexId & 1 ? 1 : -1, VertexId & 2 ? 1 : -1);
     Sprite Item = Sprites[InstanceId];
     float3 World = Item.PositionSize.xyz
-        + (Frame.CameraRight.xyz * Corner.x + Frame.CameraUp.xyz * Corner.y) * Item.PositionSize.w * 0.5;
+        + (Frame.CameraRight.xyz * Corner.x + Frame.CameraUp.xyz * Corner.y) * Item.PositionSize.w * 0.5
+        + Frame.CameraRight.xyz * Item.Params.z + Frame.CameraUp.xyz * Item.Params.w;
     SpriteOut Out;
     Out.Position = Frame.ViewProjection * float4(World, 1);
     Out.Corner = Corner;
     Out.Color = Item.Color;
     Out.Falloff = Item.Params.x;
+    Out.Symbol = Item.Params.y;
     return Out;
 }
 
@@ -435,12 +589,21 @@ vertex SpriteOut SpriteVertexShader(uint VertexId [[vertex_id]], uint InstanceId
 ///
 /// - Parameter In: The sprite vertex shader's output.
 fragment float4 SpriteFragmentShader(SpriteOut In [[stage_in]]) {
+    int Kind = int(In.Falloff + 0.5);
+    if (Kind == 3) {
+        // Room is left around the symbol for its rim.
+        float2 P = In.Corner * 1.25;
+        float2 Cover = SymbolCoverage(int(In.Symbol + 0.5), P, fwidth(P.x));
+        if (Cover.y <= 0) {
+            discard_fragment();
+        }
+        return float4(mix(float3(0.006), In.Color.rgb, Cover.x), Cover.y * In.Color.a);
+    }
     float R = length(In.Corner);
     if (R >= 1) {
         discard_fragment();
     }
     float Alpha;
-    int Kind = int(In.Falloff + 0.5);
     if (Kind == 0) {
         Alpha = R < 0.25 ? mix(1.0, 0.55, R / 0.25) : (R < 0.6 ? mix(0.55, 0.12, (R - 0.25) / 0.35) : mix(0.12, 0.0, (R - 0.6) / 0.4));
     } else if (Kind == 1) {

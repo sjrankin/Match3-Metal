@@ -95,6 +95,22 @@ struct FlyingBody {
             var Ring = Self.Ring(Half, Y: -Half + Shift)
             Ring.append([0, Half + Shift, 0])
             Points = Ring
+        case .Torus:
+            // Balls around the tube.
+            PointRadius = Looks.TorusTube * Factor
+            Points = Self.Ring(Looks.TorusRadius * Factor, Y: 0).map { SIMD3($0.x, $0.z, 0) }
+        case .TriangularPrism, .HexagonalPyramid, .HexagonalPrism, .Tetrahedron, .Icosidodecahedron, .Octahedron, .Dodecahedron,
+             .SmallStellatedDodecahedron:
+            PointRadius = 0.02 * Factor
+            Points = (Polyhedron.All[Shape]?.CollisionPoints ?? []).map { $0 * Factor }
+        case .Egg:
+            PointRadius = 0
+            InverseInertia = 2.5 / (Half * Half) * InverseMass
+            // Rings down the shell, and the two ends.
+            Points = (1..<6).flatMap { Step in
+                let Spot = Looks.EggProfile(Float.pi * Float(Step) / 6)
+                return Self.Ring(Spot.x * Factor, Y: Spot.y * Factor)
+            } + [[0, Looks.EggProfile(0).y * Factor, 0], [0, Looks.EggProfile(.pi).y * Factor, 0]]
         case .Cylinder, .JoinedCylinders:
             PointRadius = 0
             Points = Self.Ring(Half, Y: -Half) + Self.Ring(Half, Y: Half)
@@ -163,6 +179,29 @@ struct FlyingBody {
         }
         Velocity += Push * InverseMass
         Spin += simd_cross(Arm, Push) * InverseInertia
+    }
+
+    /// How big the camera is to a flying piece.
+    static let CameraRadius: Float = 1
+
+    /// Bounces off the camera as off anything else solid, taking the camera's own movement into account.
+    ///
+    /// - Parameters:
+    ///   - Eye: Where the camera is.
+    ///   - Moving: How fast it is moving.
+    mutating func Strike(Camera Eye: SIMD3<Float>, Moving: SIMD3<Float>) {
+        // Shards have no ball of their own.
+        let Size = BallRadius > 0 ? BallRadius : Scale / 2
+        guard let Hit = Contact.Ball(Position - Eye, Radius: Size, Size: Self.CameraRadius) else { return }
+        Asleep = false
+        RestSteps = 0
+        // The camera is not something to come to rest on.
+        let WasTouching = Touching
+        Velocity -= Moving
+        Resolve(Hit, At: -Hit.Normal * Size)
+        Velocity += Moving
+        Touching = WasTouching
+        Position += Hit.Normal * Hit.Depth
     }
 
     /// The deepest overlap of each collision point with the floor and, if wanted, the board.

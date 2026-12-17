@@ -15,6 +15,11 @@ enum MeshKey: Hashable {
     case JoinedCylinder(Mask: Int, Shell: Bool)
     /// The rod between two joined spheres: a cylinder one cell long.
     case Rod
+    case Egg
+    /// One of the flat-faced solids (see `Polyhedron`).
+    case Solid(BlockShape)
+    /// A ring facing the viewer (`Shell` is its black edge).
+    case Torus(Shell: Bool)
     case ShardSquare, ShardTriangle
     /// The checkerboard floor.
     case Floor

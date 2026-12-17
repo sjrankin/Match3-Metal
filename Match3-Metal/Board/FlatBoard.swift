@@ -120,6 +120,11 @@ final class FlatBoard: BoardScene {
         Float(max(Model?.Width ?? 11, Model?.Height ?? 11)) * 2.5
     }
 
+    /// Half the board's diagonal.
+    override var Radius: Float {
+        simd_length(SIMD2(Float(Model?.Width ?? 11), Float(Model?.Height ?? 11)) * Looks.Pitch) / 2
+    }
+
     /// Where the camera looks where the view's shape is not considered.
     override var FrameMiddle: SIMD3<Float> {
         [0, Float(Model?.Height ?? 11) * 0.38, 0]
@@ -171,12 +176,15 @@ final class FlatBoard: BoardScene {
             Longest = max(Longest, Length)
         }
         let Speed = max(Longest, 1) / Self.FallDuration
+        // A level with a flow times its moves step by step; its longest wait and travel together take `FallDuration`.
+        let StepTime = Self.FallDuration / Float(max(Moves.compactMap(\.Times.last).max() ?? 1, 1))
         MovingIds.formUnion(Moves.map(\.Piece.Id))
         for Move in Moves {
             guard let Start = Move.Path.first else { continue }
             let Existing = PieceNodes[Move.Piece.Id]
             let Node = Existing ?? AddPieceNode(Move.Piece, At: CellPosition(Start))
-            Walk(Node, Points: Move.Path.map { CellPosition($0) }, Speed: Speed, IsNew: Existing == nil)
+            Walk(Node, Points: Move.Path.map { CellPosition($0) }, Speed: Speed, IsNew: Existing == nil,
+                 Arrivals: Move.Times.map { Float($0) * StepTime }, StepTime: StepTime)
         }
         // Everything that is about to move lets go of its joins now; they come back as each piece lands.
         UpdateJoins()
@@ -369,8 +377,7 @@ final class FlatBoard: BoardScene {
     ///   - Sheet: The veil to draw.
     ///   - List: The render list to add to.
     override func DrawVeil(_ Sheet: Veil, Into List: inout RenderList) {
-        guard let Model else { return }
-        let Radius = simd_length(SIMD2(Float(Model.Width), Float(Model.Height)) * Looks.Pitch) / 2
+        guard Model != nil else { return }
         Sheet.Draw(Center: Matrix.Translation, Radius: Radius, Camera: Camera.Position, CameraUp: Camera.Up, Into: &List)
     }
 

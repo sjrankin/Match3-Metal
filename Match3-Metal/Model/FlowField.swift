@@ -92,6 +92,9 @@ final class FlowField {
     /// - Parameter Model: The rules of the board.
     func Drop(_ Model: BoardModel) -> [BoardModel.Move] {
         Model.BeginPaths()
+        // Each pass below is one step: a piece moves at most one cell in it, so new pieces from one source follow in line.
+        var Pass = 0
+        Model.PathStep = Pass
         var Open: [GridCell] = []
         var Inflow: Set<GridCell> = []
         for Col in 0..<Model.Width {
@@ -121,9 +124,13 @@ final class FlowField {
                 Model.StartPath(Fresh, [Behind(Cell), Cell])
                 Changed = true
             }
+            Pass += 1
+            Model.PathStep = Pass
         }
         // A cell the flow cannot reach (a safety net; a valid flow reaches every cell) still gets a piece.
-        return Model.CollectMoves { $0 } + Model.FillDeadCells()
+        let Moves = Model.CollectMoves { $0 }
+        Model.PathStep = nil
+        return Moves + Model.FillDeadCells()
     }
 
     /// Moves the piece in `Cell` one step if it can. True if it moved.

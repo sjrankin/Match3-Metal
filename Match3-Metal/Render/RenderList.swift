@@ -15,7 +15,7 @@ struct MeshInstance {
     var Color: SIMD4<Float>
     /// Roughness, metallic, specular, clear coat.
     var Surface: SIMD4<Float> = [0.45, 0, 0.5, 0]
-    /// Linear emitted light (rgb).
+    /// Linear emitted light (rgb); w: the symbol to paint (see `Looks.Draw`), 0 for none.
     var Emission: SIMD4<Float> = .zero
     /// Pattern (see `HintPattern`), and its three numbers.
     var Pattern: SIMD4<Float> = .zero
@@ -32,12 +32,12 @@ struct SpriteInstance {
     var PositionSize: SIMD4<Float>
     /// Linear color and opacity.
     var Color: SIMD4<Float>
-    /// x: the falloff (see `SpriteFalloff`).
+    /// x: the falloff (see `SpriteFalloff`); y: which symbol; z and w: how far to move right and up across the screen.
     var Params: SIMD4<Float>
 }
 
 enum SpriteFalloff: Float {
-    case Glow, Smoke, Flame
+    case Glow, Smoke, Flame, Symbol
 }
 
 /// The layout matches `RibbonVertex` in `Shaders.metal`.
@@ -89,6 +89,8 @@ struct RenderList {
     var AdditiveSprites: [SpriteInstance] = []
     /// Sprites that cover what is behind.
     var BlendedSprites: [SpriteInstance] = []
+    /// The symbols of pieces with no faces to paint them on, drawn over the glows.
+    var SymbolSprites: [SpriteInstance] = []
     /// Lightning and other ribbons.
     var Ribbons: [RibbonBatch] = []
     /// Veil sheets.

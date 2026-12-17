@@ -11,8 +11,15 @@ import SwiftUI
 struct Match3_MetalApp: App {
     /// The app's one window.
     var body: some Scene {
+        #if os(macOS)
+        // A single `Window`, unlike a `WindowGroup`, quits the app when it is closed.
+        Window("Match3-Metal", id: "Main") {
+            ContentView()
+        }
+        #else
         WindowGroup {
             ContentView()
         }
+        #endif
     }
 }

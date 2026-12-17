@@ -30,22 +30,30 @@ struct ColorGoalBadge: View {
     /// A disc in the group's color with the count left.
     var body: some View {
         Circle()
-            .fill(Color(Piece: Goal.Kind))
+            .fill(Color(Piece: Goal.Kind, Colorblind: Goal.Colorblind))
             .stroke(.black.opacity(0.55), lineWidth: 3)
             .frame(width: Diameter, height: Diameter)
             .overlay {
-                if Goal.Remaining > 0 {
-                    Text(Goal.Remaining, format: .number)
-                        .font(.largeTitle)
-                        .monospacedDigit()
-                        .minimumScaleFactor(0.5)
-                } else {
-                    Image(systemName: "checkmark")
-                        .font(.largeTitle)
-                        .bold()
+                VStack(spacing: 0) {
+                    if let Symbol = Goal.Symbol {
+                        Image(systemName: Symbol.SystemImage)
+                            .font(.headline)
+                    }
+                    if Goal.Remaining > 0 {
+                        Text(Goal.Remaining, format: .number)
+                            .font(Goal.Symbol == nil ? .largeTitle : .title)
+                            .monospacedDigit()
+                            .minimumScaleFactor(0.5)
+                    } else {
+                        Image(systemName: "checkmark")
+                            .font(Goal.Symbol == nil ? .largeTitle : .title)
+                            .bold()
+                    }
                 }
             }
+            // Black on the light colors, white on the dark ones.
+            .foregroundStyle(Looks.Colors(Colorblind: Goal.Colorblind)[Goal.Kind].Luminance > 0.6 ? .black : .white)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Color \(Goal.Kind + 1): \(Goal.Remaining) pieces to go")
+            .accessibilityLabel("Color \(Goal.Kind + 1): \(Goal.Remaining) pieces to go\(Goal.Symbol.map { ", marked with a \($0.Name)" } ?? "")")
     }
 }

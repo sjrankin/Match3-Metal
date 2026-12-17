@@ -30,5 +30,13 @@ Match3-Metal supports multiple shapes, including joined shapes. This video shows
 
 https://github.com/user-attachments/assets/6cc50f16-da85-4679-ba53-022940396968
 
+### Touring
+
+The game supports a tour when it is playing in demo mode.
+
+
+https://github.com/user-attachments/assets/0b5fb5b6-9d69-40d4-a2bc-e08fa63dd0fe
+
+
 
 

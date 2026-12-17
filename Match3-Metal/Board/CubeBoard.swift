@@ -89,6 +89,9 @@ final class CubeBoard: BoardScene {
         (SIMD3<Float>(Cell) - (Size - .one) / 2) * Looks.Pitch
     }
 
+    /// The cube also tumbles while Attract Mode spins it.
+    override var Tumbles: Bool { super.Tumbles || (AttractActive && AttractSpin && !TurnLocked) }
+
     /// The corners the camera must keep in view.
     override var FrameCorners: [SIMD3<Float>] {
         let Half = HalfExtents
@@ -392,13 +395,13 @@ final class CubeBoard: BoardScene {
         return Best
     }
 
-    /// Draws a veil sheet shaped to the box.
+    /// Draws a veil sheet that covers the box however it is turned.
     ///
     /// - Parameters:
     ///   - Sheet: The veil to draw.
     ///   - List: The render list to add to.
     override func DrawVeil(_ Sheet: Veil, Into List: inout RenderList) {
-        Sheet.Draw(Cube: Matrix, HalfExtents: HalfExtents, Radius: Radius, Camera: Camera.Position, CameraUp: Camera.Up, Into: &List)
+        Sheet.Draw(Center: Matrix.Translation, Radius: Radius, Camera: Camera.Position, CameraUp: Camera.Up, Into: &List)
     }
 
     // MARK: - Taps, removal and Attract Mode

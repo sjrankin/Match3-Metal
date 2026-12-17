@@ -13,7 +13,19 @@ import SwiftUI
 struct ColorGoalBadge: View {
     /// The goal shown.
     let Goal: GoalStatus
-    @ScaledMetric(relativeTo: .largeTitle) private var Diameter = 72.0
+    @ScaledMetric(relativeTo: .largeTitle) private var FullDiameter = 72.0
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var VerticalSize
+    #endif
+
+    /// Smaller where the screen is short, so a column of badges fits.
+    private var Diameter: Double {
+        #if os(iOS)
+        VerticalSize == .compact ? FullDiameter * 0.7 : FullDiameter
+        #else
+        FullDiameter
+        #endif
+    }
 
     /// A disc in the group's color with the count left.
     var body: some View {

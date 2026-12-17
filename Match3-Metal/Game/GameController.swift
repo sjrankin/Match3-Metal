@@ -135,6 +135,10 @@ final class GameController {
     @ObservationIgnored var CameraDistance: Float = 25
     /// Width over height of the board's view.
     @ObservationIgnored private var ViewAspect: Float = 1
+    /// Where the controls are.
+    @ObservationIgnored private var ControlLayout = HUDLayout()
+    /// Whether the camera was last framed for a board that tumbles.
+    @ObservationIgnored private var FramedTumbling = false
     /// The width and height of the flat board.
     @ObservationIgnored var Dimensions2D = SIMD2<Int>(11, 11)
     /// The width, height and depth of the cube and plus boards.
@@ -279,18 +283,36 @@ final class GameController {
         guard Size.width > 0, Size.height > 0 else { return }
         let Aspect = Float(Size.width / Size.height)
         if abs(Aspect - ViewAspect) < 0.001 { return }
+        Reframe { ViewAspect = Aspect }
+    }
+
+    /// The controls moved or changed size: frames the board clear of them.
+    ///
+    /// - Parameter New: Where the controls now are.
+    func ControlsMoved(_ New: HUDLayout) {
+        if New == ControlLayout { return }
+        Reframe { ControlLayout = New }
+    }
+
+    /// Frames the board again after `Change`, keeping however far the player had zoomed.
+    ///
+    /// - Parameter Change: Changes something the framing depends on.
+    private func Reframe(_ Change: () -> Void) {
         let Zoomed = CameraDistance / FramedDistance
-        ViewAspect = Aspect
+        Change()
         CameraDistance = FramedDistance * Zoomed
         PlaceCamera()
     }
 
-    /// On iOS the board fills the screen, whatever its shape, leaving room above and below for the controls.
+    /// On iOS the board fills as much of the screen as the controls leave, whatever its shape.
     private var FramedDistance: Float {
         #if os(iOS)
         let Points = Board.FramePoints
         if !Points.isEmpty {
-            return Scene.FittingDistance(Points: Points, Aspect: ViewAspect, WidthShare: 0.96, HeightShare: 0.74)
+            let Distances = ControlLayout.BoardShares.map {
+                Scene.FittingDistance(Points: Points, Aspect: ViewAspect, WidthShare: $0.Width, HeightShare: $0.Height)
+            }
+            if let Nearest = Distances.min() { return Nearest }
         }
         #endif
         return Board.FrameDistance
@@ -332,6 +354,10 @@ final class GameController {
         let Playing = Board
         Playing.Camera = Camera
         Playing.AttractActive = Attract
+        // A board that starts or stops tumbling needs more room, or less.
+        if Playing.Tumbles != FramedTumbling {
+            Reframe { FramedTumbling = Playing.Tumbles }
+        }
         Board2D.UserDown = -Camera.Up
         Board2D.WantedKinds = Session.WantedKinds
         Timers.Tick(Double(Delta))

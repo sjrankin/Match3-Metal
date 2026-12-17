@@ -309,8 +309,16 @@ final class Renderer {
         Encoder.setRenderPipelineState(Pipelines.SpriteAdd)
         DrawSprites(List.AdditiveSprites, Encoder)
         // The veil filters the pieces; the Blockers' lights and the lightning are drawn over it, at full strength.
+        // It covers the board at any angle, so nothing hides any part of it.
+        Encoder.setDepthStencilState(Pipelines.DepthOff)
         Encoder.setRenderPipelineState(Pipelines.Veil)
         DrawMesh(.Quad, List.Veils, Encoder)
+        // Multiplying cannot be seen on a board the spinning light has left dark, so there the veil also glows faintly.
+        if Scene.DarkSides {
+            Encoder.setRenderPipelineState(Pipelines.VeilGlow)
+            DrawMesh(.Quad, List.Veils, Encoder)
+        }
+        Encoder.setDepthStencilState(Pipelines.DepthTest)
 
         Encoder.setCullMode(.back)
         Encoder.setRenderPipelineState(Pipelines.Ball)

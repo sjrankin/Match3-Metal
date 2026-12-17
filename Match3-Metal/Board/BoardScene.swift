@@ -668,10 +668,26 @@ class BoardScene: StaticCollider {
     /// Board-space corners of what the camera has to keep in view.
     var FrameCorners: [SIMD3<Float>] { [] }
 
+    /// Whether the board is turning by itself every which way.
+    var Tumbles: Bool { AutoRotate && !TurnLocked }
+
+    /// Everywhere the corners can be while the board tumbles: the sphere through the farthest of them.
+    var TumblingPoints: [SIMD3<Float>] {
+        let Reach = FrameCorners.map { simd_length($0) }.max() ?? 0
+        return (-8...8).flatMap { Ring in
+            let Height = Float(Ring) * .pi / 16
+            return (0..<36).map { Step in
+                let Angle = Float(Step) * .pi / 18
+                return SIMD3(cos(Height) * sin(Angle), sin(Height), cos(Height) * cos(Angle)) * Reach
+            }
+        }
+    }
+
     /// What the camera has to keep in view, relative to `Center`: everywhere those corners can be as the board as it now stands
     /// circles its upright axis - so a board that turns stays in view however it is spun.
     var FramePoints: [SIMD3<Float>] {
-        FrameCorners.flatMap { Corner in
+        if Tumbles { return TumblingPoints }
+        return FrameCorners.flatMap { Corner in
             let Point = Rotation.act(Corner)
             let Reach = hypot(Point.x, Point.z)
             return (0..<36).map { Step in

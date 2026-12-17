@@ -375,6 +375,13 @@ fragment float4 VeilFragmentShader(MeshOut In [[stage_in]]) {
     return float4(In.Color.rgb, 1);
 }
 
+/// The light the veil adds of its own, in its filter color: the same everywhere, so what it hides stays hidden.
+///
+/// - Parameter In: The mesh vertex shader's output.
+fragment float4 VeilGlowFragmentShader(MeshOut In [[stage_in]]) {
+    return float4(In.Color.rgb * In.Color.a * 0.006, 1);
+}
+
 /// Places a mesh instance as the sun sees it.
 ///
 /// - Parameters:

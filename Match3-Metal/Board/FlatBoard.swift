@@ -112,7 +112,7 @@ final class FlatBoard: BoardScene {
 
     /// The flat board is framed as it stands: room for it to spin would leave it small on a wide screen.
     override var FramePoints: [SIMD3<Float>] {
-        FrameCorners.map { Rotation.act($0) }
+        Tumbles ? TumblingPoints : FrameCorners.map { Rotation.act($0) }
     }
 
     /// How far back the camera stands where the view's shape is not considered.
@@ -363,14 +363,15 @@ final class FlatBoard: BoardScene {
         return Best
     }
 
-    /// Draws a veil sheet the size of the board.
+    /// Draws a veil sheet that covers the board however it is turned.
     ///
     /// - Parameters:
     ///   - Sheet: The veil to draw.
     ///   - List: The render list to add to.
     override func DrawVeil(_ Sheet: Veil, Into List: inout RenderList) {
         guard let Model else { return }
-        Sheet.Draw(Board: Matrix, Size: SIMD2(Float(Model.Width), Float(Model.Height)) * Looks.Pitch, Into: &List)
+        let Radius = simd_length(SIMD2(Float(Model.Width), Float(Model.Height)) * Looks.Pitch) / 2
+        Sheet.Draw(Center: Matrix.Translation, Radius: Radius, Camera: Camera.Position, CameraUp: Camera.Up, Into: &List)
     }
 
     /// Adds the board and its Blocker lights to `List`.

@@ -27,7 +27,7 @@ struct PipelineSet {
     }
 
     /// The states that draw solid and see-through meshes, floor, lights, veil and shadows.
-    let Lit, Transparent, Floor, Ball, Veil, Shadow: MTLRenderPipelineState
+    let Lit, Transparent, Floor, Ball, Veil, VeilGlow, Shadow: MTLRenderPipelineState
     /// The states that draw sprites, ribbons, labels and the background.
     let SpriteBlend, SpriteAdd, RibbonBlend, RibbonAdd, Label, Background: MTLRenderPipelineState
     /// The states for the bloom passes and the final image.
@@ -90,6 +90,7 @@ struct PipelineSet {
         Floor = try Make("MeshVertexShader", "FloorFragmentShader", Blend: .Alpha)
         Ball = try Make("MeshVertexShader", "BallFragmentShader", Blend: .Alpha)
         Veil = try Make("MeshVertexShader", "VeilFragmentShader", Blend: .Multiply)
+        VeilGlow = try Make("MeshVertexShader", "VeilGlowFragmentShader", Blend: .Sum)
         Shadow = try Make("ShadowVertexShader", nil, Samples: 1)
         SpriteBlend = try Make("SpriteVertexShader", "SpriteFragmentShader", Blend: .Alpha)
         SpriteAdd = try Make("SpriteVertexShader", "SpriteFragmentShader", Blend: .Additive)

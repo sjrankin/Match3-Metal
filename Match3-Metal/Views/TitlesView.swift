@@ -8,21 +8,23 @@
 
 import SwiftUI
 
-/// The level's name and the status line, centered at the top.
+/// The level's name and the status line, centered at the top or in the side column.
 struct TitlesView: View {
     /// The level's name.
     let Level: String
     /// The status message.
     let Status: String
+    /// Whether it is in a narrow column, so uses smaller type.
+    let Compact: Bool
 
     /// The two lines of title text.
     var body: some View {
-        VStack {
+        VStack(alignment: Compact ? .trailing : .center) {
             Text(Level)
-                .font(.title)
+                .font(Compact ? .title3 : .title)
             Text(Status)
-                .font(.largeTitle)
-                .multilineTextAlignment(.center)
+                .font(Compact ? .headline : .largeTitle)
+                .multilineTextAlignment(Compact ? .trailing : .center)
         }
         .foregroundStyle(.white)
         .shadow(color: .black, radius: 2)

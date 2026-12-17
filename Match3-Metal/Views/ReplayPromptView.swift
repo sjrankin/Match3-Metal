@@ -12,10 +12,13 @@ import SwiftUI
 struct ReplayPromptView: View {
     /// The game the answer goes to.
     let Controller: GameController
+    /// Whether to put the question over its buttons, for a narrow space.
+    let Stacked: Bool
 
     /// The question with its Yes and No buttons.
     var body: some View {
-        HStack {
+        let Arrangement = Stacked ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
+        Arrangement {
             Text("Replay?")
                 .foregroundStyle(.white)
             Button("Yes") {
@@ -26,7 +29,7 @@ struct ReplayPromptView: View {
             }
             .tint(Color(white: 0.35))
         }
-        .padding()
+        .padding(Stacked ? [] : .all)
         .background(Color(red: 0.13, green: 0.14, blue: 0.17).opacity(0.92), in: .rect(cornerRadius: 16))
     }
 }

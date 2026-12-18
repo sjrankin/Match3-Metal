@@ -33,6 +33,14 @@ struct FlyingBody {
     var LinearDamping: Float = 0.05
     /// The share of spin lost each second.
     var AngularDamping: Float = 2.5
+    /// How much of its speed comes back when it hits something hard.
+    var Bounce: Float = 0.15
+    /// How little speed into a surface still bounces, instead of just stopping.
+    var BounceThreshold: Float = 1.5
+    /// How much sliding along a surface is resisted.
+    var Friction: Float = 0.9
+    /// Seconds after which it fades whether or not it has settled.
+    var MaxAge: Float = 4
     /// Whether it bounces off the pieces still on the board (a popped piece ignores them for a moment).
     var CollidesBoard = false
     /// Whether it stops spinning once it touches something.
@@ -158,15 +166,13 @@ struct FlyingBody {
     /// - Parameters:
     ///   - Hit: The overlap to undo.
     ///   - Arm: The touching point relative to the body's center.
-    ///   - Friction: How much sliding is resisted.
-    ///   - Bounce: How much of the speed comes back.
-    mutating func Resolve(_ Hit: Contact, At Arm: SIMD3<Float>, Friction: Float = 0.9, Bounce: Float = 0.15) {
+    mutating func Resolve(_ Hit: Contact, At Arm: SIMD3<Float>) {
         Touching = true
         let PointVelocity = Velocity + simd_cross(Spin, Arm)
         let Approach = simd_dot(PointVelocity, Hit.Normal)
         guard Approach < 0 else { return }
         let Lever = simd_cross(Arm, Hit.Normal)
-        let Restitution: Float = Approach < -1.5 ? Bounce : 0
+        let Restitution: Float = Approach < -BounceThreshold ? Bounce : 0
         let Impulse = -(1 + Restitution) * Approach / (InverseMass + InverseInertia * simd_length_squared(Lever))
         var Push = Hit.Normal * Impulse
         let Slide = PointVelocity - Hit.Normal * Approach

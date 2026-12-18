@@ -80,4 +80,26 @@ struct PlusBoardTests {
         Board.HandleTap(Origin: Target + Toward * 30, Direction: -Toward)
         #expect(Model.Score == 3)
     }
+
+    /// The level board crosses both upright ones, and drops keep all three full however the board is turned.
+    ///
+    /// - Parameter Gravity: The direction of gravity, in board space.
+    @Test(arguments: [SIMD3<Float>(0, -1, 0), [0.3, -0.9, 0.2], [1, 0, 0], [0, 0, -1], [0, 1, 0]])
+    func ThreeBoardsStayFull(Gravity: SIMD3<Float>) {
+        let Model = CubeModel(Width: 9, Height: 7, Depth: 9, ColorCount: 5, Seed: 7, IsPlus: true, HasLevelPlane: true)
+        // The two upright boards, then what the level one adds to them.
+        #expect(Model.SurfaceCells.count == (9 + 9 - 1) * 7 + (9 * 9 - (9 + 9 - 1)))
+        #expect(IsFullAndUnique(Model))
+        for _ in 0..<20 {
+            guard let Group = Model.PlayableGroups().randomElement() else {
+                Model.Shuffle()
+                continue
+            }
+            Model.Remove(Group)
+            for Move in Model.Drop(Gravity: Gravity) {
+                #expect(Move.Path.allSatisfy { Model.IsSurface($0) })
+            }
+            #expect(IsFullAndUnique(Model))
+        }
+    }
 }

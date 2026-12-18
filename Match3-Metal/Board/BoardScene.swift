@@ -490,20 +490,33 @@ class BoardScene: StaticCollider {
         case .MiniMe:
             // The piece bursts where it stands; its cell stays open.
             Flyers.MiniMe(Kind: Node.Kind, From: WorldPosition(Node), Count: Int.random(in: FlyerSystem.FragmentsPerPiece))
+        case .Superball:
+            Flyers.Superball(Kind: Node.Kind, From: WorldPosition(Node), Count: Int.random(in: FlyerSystem.FragmentsPerPiece))
         case .FlyAway:
             Flyers.Launch(Kind: Node.Kind, From: WorldPosition(Node), Basis: Basis)
             OriginBlockers.append(Node.Position)
-        case .Smoke:
+        case .Smoke, .Puddling, .Liquid:
             break
         }
     }
 
-    /// A puff of smoke where each piece stood. `Out` is the way out of its face (world space).
+    /// A puff of smoke, or a splash of liquid, where each piece stood. `Out` is the way out of its face (world space).
     ///
     /// - Parameter Pieces: The removed pieces, each with the way out of the board.
     func Smoke(_ Pieces: [(Node: PieceNode, Out: SIMD3<Float>)]) {
         let Puffs = Pieces.map { (Position: WorldPosition($0.Node), Color: Styles.Shown[$0.Node.Kind], Out: $0.Out) }
-        if let Burst = SmokeBurst(Pieces: Puffs, RemovalSpeed: RemovalSpeed, Up: SmokeUp) {
+        if RemovalEffect == .Liquid {
+            // The stream runs over the pieces that are left, as they are now.
+            if let Stream = LiquidBurst(Pieces: Puffs, RemovalSpeed: RemovalSpeed, Surface: { [weak self] Point, Radius in
+                self?.Penetration(Point, Radius: Radius)
+            }) {
+                Flyers.LiquidBursts.append(Stream)
+            }
+        } else if RemovalEffect == .Puddling {
+            if let Splash = PuddlingBurst(Pieces: Puffs, RemovalSpeed: RemovalSpeed) {
+                Flyers.PuddlingBursts.append(Splash)
+            }
+        } else if let Burst = SmokeBurst(Pieces: Puffs, RemovalSpeed: RemovalSpeed, Up: SmokeUp) {
             Flyers.SmokeBursts.append(Burst)
         }
     }

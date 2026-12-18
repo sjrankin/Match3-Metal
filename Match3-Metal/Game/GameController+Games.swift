@@ -50,7 +50,8 @@ extension GameController {
         let Size = Chosen?.Size ?? Dimensions2D
         Session.Start(Mode: PlayMode, Level: .Default(Is3D: Is3D, Size: Is3D ? Dimensions3D : SIMD3(Size.x, Size.y, 0)))
         if Is3D {
-            Board3D.NewGame(Width: Dimensions3D.x, Height: Dimensions3D.y, Depth: Dimensions3D.z, Colors: Colors, IsPlus: Kind == .Plus)
+            Board3D.NewGame(Width: Dimensions3D.x, Height: Dimensions3D.y, Depth: Dimensions3D.z, Colors: Colors,
+                            IsPlus: Kind == .Plus || Kind == .TriPlane, HasLevelPlane: Kind == .TriPlane)
         } else {
             Board2D.NewGame(Width: Size.x, Height: Size.y, Colors: Colors, Blockers: Blockers, Gaps: Chosen?.Gaps ?? [])
         }

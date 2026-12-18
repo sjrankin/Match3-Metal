@@ -205,7 +205,7 @@ final class FlatBoard: BoardScene {
         let Result = Model.Shuffle()
         if Result.Redealt {
             // The old pieces go in a puff of smoke (with Smoke chosen).
-            if RemovalEffect == .Smoke {
+            if RemovalEffect.RemovesInBursts {
                 let Front = SmokeFront
                 Smoke(PieceNodes.values.map { ($0, Front) })
             }
@@ -473,7 +473,7 @@ final class FlatBoard: BoardScene {
     ///
     /// - Parameter Leaving: The removed pieces' nodes.
     private func SendFlying(_ Leaving: [PieceNode]) {
-        if RemovalEffect == .Smoke {
+        if RemovalEffect.RemovesInBursts {
             let Front = SmokeFront
             Smoke(Leaving.map { ($0, Front) })
         } else {

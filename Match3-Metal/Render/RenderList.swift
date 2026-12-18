@@ -73,6 +73,20 @@ struct LabelInstance {
     var Text: String
 }
 
+/// A mesh made afresh for this frame, already in world space: a stream of liquid or a puddle.
+struct SurfaceMesh {
+    /// The corners, with their normals.
+    var Vertices: [MeshVertex]
+    /// Three indices for each triangle.
+    var Indices: [UInt32]
+    /// The color and finish (its model matrix is the identity).
+    var Instance: MeshInstance
+    /// Whether it is see-through (and so drawn with the fading pieces) rather than solid.
+    var Fading = false
+    /// Whether it throws a shadow.
+    var CastsShadow = true
+}
+
 /// Everything there is to draw in one frame.
 struct RenderList {
     /// Solid meshes, grouped by shape.
@@ -81,6 +95,8 @@ struct RenderList {
     var Outlines: [MeshKey: [MeshInstance]] = [:]
     /// See-through meshes, drawn back to front; `WritesDepth` keeps a fading piece from flickering.
     var Transparent: [(Key: MeshKey, Instance: MeshInstance, WritesDepth: Bool, Order: Int)] = []
+    /// Surfaces made for this frame alone.
+    var Surfaces: [SurfaceMesh] = []
     /// Fragments of shattered pieces, grouped by shape.
     var Shards: [MeshKey: [MeshInstance]] = [:]
     /// Balls of light (the Blockers), drawn as spheres shaded by how squarely their surface faces the camera.

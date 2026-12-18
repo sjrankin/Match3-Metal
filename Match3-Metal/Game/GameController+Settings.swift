@@ -99,7 +99,11 @@ extension GameController {
     ///
     /// - Parameter Old: Whether Attract Mode was on before.
     func OnAttractChanged(_ Old: Bool) {
-        if !Attract { StopTour() }
+        if Started && Old && !Attract {
+            // Before anything moves: the board that comes next frames itself, and the camera eases over to it.
+            BeginGlide()
+            Touring ? StopTour() : PlaceCamera()
+        }
         guard Started, Attract, !Old else { return }
         if LevelIndex >= 0 { ResumeLevel = LevelIndex }
         SetBoard()

@@ -47,6 +47,28 @@ struct MeshBuilder {
         Indices.append(contentsOf: simd_dot(Facing, Normal) >= 0 ? [A, B, C] : [A, C, B])
     }
 
+    /// Adds a triangle just as given, wound counter-clockwise seen from the side it faces: quicker than `AddTriangle` for surfaces
+    /// whose winding is known, such as ones made afresh each frame.
+    ///
+    /// - Parameters:
+    ///   - A: The first corner's index.
+    ///   - B: The second corner's index.
+    ///   - C: The third corner's index.
+    mutating func AppendTriangle(_ A: UInt32, _ B: UInt32, _ C: UInt32) {
+        Indices.append(contentsOf: [A, B, C])
+    }
+
+    /// Adds a four-cornered face as two triangles, just as given (see `AppendTriangle`).
+    ///
+    /// - Parameters:
+    ///   - A: The first corner's index.
+    ///   - B: The second corner's index.
+    ///   - C: The third corner's index.
+    ///   - D: The fourth corner's index.
+    mutating func AppendQuad(_ A: UInt32, _ B: UInt32, _ C: UInt32, _ D: UInt32) {
+        Indices.append(contentsOf: [A, B, C, A, C, D])
+    }
+
     /// Adds a four-cornered face as two triangles.
     ///
     /// - Parameters:

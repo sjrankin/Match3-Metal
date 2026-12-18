@@ -101,6 +101,8 @@ final class GameController {
     private(set) var Touring = false
     /// Seconds into the tour.
     @ObservationIgnored private var TourTime: Float = 0
+    /// The camera on its way back after the demo or its tour, if it is.
+    @ObservationIgnored private var Glide: CameraGlide?
     /// The Malicious switches that are on.
     var Malicious: Set<MaliciousSwitch> = []
     /// Whether the chosen shape wins over a level's own.
@@ -259,6 +261,7 @@ final class GameController {
         LevelIndex = 0
         if Options.Has("cube") { Kind = .Cube }
         if Options.Has("plus") { Kind = .Plus }
+        if Options.Has("triplane") { Kind = .TriPlane }
         if let Number = Options.Number("level") {
             LevelIndex = min(max(Number - 1, -1), Levels.Count - 1)
             if LevelIndex >= 0 { Kind = .Flat }
@@ -345,6 +348,9 @@ final class GameController {
                                     Elevation: atan(SceneState.CameraRise), Radius: Board.Radius)
             (Scene.Eye, Scene.Target) = Flight.View(At: TourTime)
         }
+        if let Glide {
+            (Scene.Eye, Scene.Target) = Glide.View(Toward: Scene.Eye, Scene.Target)
+        }
         let View = simd_float4x4.LookAt(Eye: Scene.Eye, Target: Scene.Target)
         Camera = CameraState(
             Position: Scene.Eye,
@@ -366,8 +372,14 @@ final class GameController {
     /// Ends the tour, if one is on, and puts the camera back where it frames the board.
     func StopTour() {
         guard Touring else { return }
+        BeginGlide()
         Touring = false
         FrameCamera()
+    }
+
+    /// From here the camera eases to wherever it is placed next, instead of jumping there.
+    func BeginGlide() {
+        Glide = CameraGlide(FromEye: Scene.Eye, FromTarget: Scene.Target)
     }
 
     // MARK: Per frame
@@ -396,9 +408,11 @@ final class GameController {
         Board2D.UserDown = -Camera.Up
         Board2D.WantedKinds = Session.WantedKinds
         Timers.Tick(Double(Delta))
-        if Touring {
-            TourTime += Delta
+        if Touring { TourTime += Delta }
+        Glide?.Advance(Delta)
+        if Touring || Glide != nil {
             PlaceCamera()
+            if Glide?.IsDone == true { Glide = nil }
         }
         Board.Camera = Camera
         Board.Tick(Delta)

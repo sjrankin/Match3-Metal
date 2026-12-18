@@ -13,6 +13,8 @@ enum BoardType: Int, CaseIterable, Identifiable {
     case Cube
     /// Two flat boards that cross in the middle: a "+" seen from above.
     case Plus
+    /// A plus with a third board lying level through its middle, so that each board crosses the other two.
+    case TriPlane
 
     /// Identifies the kind.
     var id: Int { rawValue }
@@ -23,6 +25,7 @@ enum BoardType: Int, CaseIterable, Identifiable {
         case .Flat: "2D Board"
         case .Cube: "3D Cube"
         case .Plus: "3D Plus"
+        case .TriPlane: "3D Triple Plane"
         }
     }
 }

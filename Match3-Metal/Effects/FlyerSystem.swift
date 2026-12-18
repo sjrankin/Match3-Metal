@@ -27,6 +27,14 @@ final class FlyerSystem {
     private static let ShardSize: ClosedRange<Float> = 0.24...0.4
     private static let ExplodeSpeedFactor: Float = 2.5
     private static let MiniMeSpeed: ClosedRange<Float> = (9 * 1.0724)...(18 * 1.0724)
+    /// The share of its speed a superball keeps at each bounce: all of it.
+    static let SuperballBounce: Float = 1
+    /// Seconds a superball bounces before it fades.
+    private static let SuperballLife: Float = 9
+    /// How much faster than a Mini Me fragment a superball leaves.
+    private static let SuperballSpeedFactor: Float = 1.7
+    /// How much lighter gravity is for a superball, so it climbs higher and stays up longer.
+    private static let SuperballGravityFactor: Float = 0.6
     /// A flying piece ignores the board for this long after it pops out.
     private static let LaunchClearTime: Float = 0.25
     /// The longest a refill waits for removed pieces to clear, in seconds.
@@ -62,6 +70,10 @@ final class FlyerSystem {
     private var SeenEpoch = 0
     /// The puffs of smoke in the air.
     var SmokeBursts: [SmokeBurst] = []
+    /// The splashes of liquid on their way down or spread out on the floor.
+    var PuddlingBursts: [PuddlingBurst] = []
+    /// The streams of liquid falling, and the puddles they leave.
+    var LiquidBursts: [LiquidBurst] = []
     /// Time not yet simulated.
     private var Accumulated: Float = 0
 
@@ -79,6 +91,8 @@ final class FlyerSystem {
     func Reset() {
         Flyers.removeAll()
         SmokeBursts.removeAll()
+        PuddlingBursts.removeAll()
+        LiquidBursts.removeAll()
         Accumulated = 0
     }
 
@@ -135,6 +149,35 @@ final class FlyerSystem {
             Body.CollidesBoard = true
             Body.Position = From + .RandomIn(-0.25...0.25)
             Body.Velocity = .RandomDirection() * Float.random(in: Self.MiniMeSpeed) * SpeedFactor * RemovalSpeed
+            Body.Spin = .RandomIn(-14...14)
+            Flyers.append(Body)
+        }
+    }
+
+    /// Breaks a removed piece into small copies of itself that fly off like those of Mini Me, but are superballs: each bounces off
+    /// everything it hits with almost all of its speed, and goes on bouncing for a long time.
+    ///
+    /// - Parameters:
+    ///   - Kind: The color group.
+    ///   - From: Where the piece was, in world space.
+    ///   - Count: How many small copies to make.
+    func Superball(Kind: Int, From: SIMD3<Float>, Count: Int) {
+        if Flyers.count >= Self.MaxFragments { return }
+        for _ in 0..<Count {
+            var Body = NewBody(Kind: Kind, At: From)
+            Body.InverseMass = 5
+            Body.SetCollider(Body.Shape, Factor: Self.FragmentScale)
+            Body.Scale = Self.FragmentScale
+            Body.AngularDamping = 0.3
+            Body.LinearDamping = 0
+            Body.Bounce = Self.SuperballBounce
+            Body.BounceThreshold = 0.3
+            Body.Friction = 0.15
+            Body.MaxAge = Self.SuperballLife
+            Body.CollidesBoard = true
+            Body.Position = From + .RandomIn(-0.25...0.25)
+            Body.Velocity = .RandomDirection() * Float.random(in: Self.MiniMeSpeed) * Self.SuperballSpeedFactor * RemovalSpeed
+            Body.GravityScale *= Self.SuperballGravityFactor
             Body.Spin = .RandomIn(-14...14)
             Flyers.append(Body)
         }
@@ -226,6 +269,14 @@ final class FlyerSystem {
             Burst.Age += Delta
         }
         SmokeBursts.removeAll { $0.Age >= $0.Life }
+        for Splash in PuddlingBursts {
+            Splash.Age += Delta
+        }
+        PuddlingBursts.removeAll { $0.Age >= $0.Life }
+        for Stream in LiquidBursts {
+            Stream.Age += Delta
+        }
+        LiquidBursts.removeAll { $0.Age >= $0.Life }
         if let Eye, let LastEye, Delta > 0, simd_distance(Eye, LastEye) < Self.FastestCamera * Delta {
             EyeVelocity = (Eye - LastEye) / Delta
         } else {
@@ -294,7 +345,7 @@ final class FlyerSystem {
                     Body.Spin = .zero
                 }
             }
-            if !Body.Fading && ((Body.Age > Self.RestAge && AtRest) || Body.Age > Self.MaxAge) {
+            if !Body.Fading && ((Body.Age > Self.RestAge && AtRest) || Body.Age > Body.MaxAge) {
                 Body.Fading = true
             }
             if Body.Fading { Body.FadeAge += Delta }
@@ -388,6 +439,12 @@ final class FlyerSystem {
         }
         for Burst in SmokeBursts {
             Burst.Draw(Into: &List)
+        }
+        for Splash in PuddlingBursts {
+            Splash.Draw(Into: &List)
+        }
+        for Stream in LiquidBursts {
+            Stream.Draw(Into: &List)
         }
     }
 }

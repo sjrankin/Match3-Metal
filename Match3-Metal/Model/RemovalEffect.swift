@@ -8,7 +8,10 @@
 
 /// How removed pieces leave. New ones go on the end, so a remembered choice keeps meaning the same thing.
 enum RemovalEffect: Int, CaseIterable, Identifiable {
-    case FlyAway, MiniMe, Explode, Disappear, SpinShrink, SpinVanish, Smoke, GlowingHot
+    case FlyAway, MiniMe, Explode, Disappear, SpinShrink, SpinVanish, Smoke, GlowingHot, Puddling, Liquid, Superball
+
+    /// Whether the pieces are gone at once and something else is drawn where each stood.
+    var RemovesInBursts: Bool { self == .Smoke || self == .Puddling || self == .Liquid }
 
     /// Identifies the effect.
     var id: Int { rawValue }
@@ -24,6 +27,9 @@ enum RemovalEffect: Int, CaseIterable, Identifiable {
         case .SpinVanish: "Spin then Vanish"
         case .Smoke: "Puff of Smoke"
         case .GlowingHot: "Glowing Hot"
+        case .Puddling: "Puddling"
+        case .Liquid: "Liquid"
+        case .Superball: "Superball"
         }
     }
 }

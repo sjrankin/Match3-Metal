@@ -16,6 +16,8 @@ final class CubeBoard: BoardScene {
     private static let ArrivalMinUpward: Float = 0.2
     private static let GrowTime: Float = 0.3
     private static let PlusTurn = SIMD2<Float>(0.65, 0.2)
+    /// With a level board too, the view is tipped further so that board is not seen edge on.
+    private static let LevelPlaneTurn = SIMD2<Float>(0.65, 0.42)
     private static let CameraDirection = SIMD3<Float>(0, 0.3, 1)
     /// The yaw and tilt that turn each face to face the camera, in `CubeModel.Face` order.
     private static let FaceTurns: [SIMD2<Float>] = [[0, 0], [.pi, 0], [.pi / 2, 0], [-.pi / 2, 0], [0, .pi / 2], [0, -.pi / 2]]
@@ -41,9 +43,11 @@ final class CubeBoard: BoardScene {
     ///   - Depth: Cells along Z.
     ///   - Colors: How many color groups to deal.
     ///   - IsPlus: Whether to build two crossing boards instead of a cube.
-    func NewGame(Width: Int, Height: Int, Depth: Int, Colors: Int, IsPlus: Bool = false) {
+    ///   - HasLevelPlane: Whether a plus also has a level board through its middle.
+    func NewGame(Width: Int, Height: Int, Depth: Int, Colors: Int, IsPlus: Bool = false,
+                 HasLevelPlane: Bool = false) {
         ResetScene()
-        let Model = CubeModel(Width: Width, Height: Height, Depth: Depth, ColorCount: Colors, IsPlus: IsPlus)
+        let Model = CubeModel(Width: Width, Height: Height, Depth: Depth, ColorCount: Colors, IsPlus: IsPlus, HasLevelPlane: HasLevelPlane)
         self.Model = Model
         Center = [0, Radius + 0.5, 0]
         let Face = BestFace()
@@ -95,10 +99,11 @@ final class CubeBoard: BoardScene {
     /// The corners the camera must keep in view.
     override var FrameCorners: [SIMD3<Float>] {
         let Half = HalfExtents
-        guard Model?.IsPlus == true else { return BoxCorners(Half) }
-        // Only the two boards, not the empty box around them.
+        guard let Model, Model.IsPlus else { return BoxCorners(Half) }
+        // Only the boards, not the empty box around them.
         let Thin = Looks.Pitch / 2
-        return BoxCorners([Half.x, Half.y, Thin]) + BoxCorners([Thin, Half.y, Half.z])
+        let Upright = BoxCorners([Half.x, Half.y, Thin]) + BoxCorners([Thin, Half.y, Half.z])
+        return Model.HasLevelPlane ? Upright + BoxCorners([Half.x, Thin, Half.z]) : Upright
     }
 
     /// How far back the camera stands where the view's shape is not considered.
@@ -152,7 +157,8 @@ final class CubeBoard: BoardScene {
     /// - Parameter Face: The face to show.
     private func ViewTurn(_ Face: CubeModel.Face) -> SIMD2<Float> {
         let Turn = Self.FaceTurns[Face.rawValue]
-        return Model?.IsPlus == true ? Turn + Self.PlusTurn : Turn
+        guard let Model, Model.IsPlus else { return Turn }
+        return Turn + (Model.HasLevelPlane ? Self.LevelPlaneTurn : Self.PlusTurn)
     }
 
     /// The way a piece leaves the board (board space): out of its face. In a plus, out of the flat side of its board that the
@@ -165,6 +171,7 @@ final class CubeBoard: BoardScene {
         guard Model.IsPlus else { return Model.OutwardAt(Cell) }
         let Toward = Rotation.inverse.act(Camera.Position - Center)
         var Out = Model.OutwardAt(Cell)
+        if Model.HasLevelPlane && Cell.y == Model.MiddleY { Out.y += Toward.y < 0 ? -1 : 1 }
         if Cell.z == Model.MiddleZ { Out.z += Toward.z < 0 ? -1 : 1 }
         if Cell.x == Model.MiddleX { Out.x += Toward.x < 0 ? -1 : 1 }
         return simd_length(Out) > 0.01 ? simd_normalize(Out) : [0, 0, 1]
@@ -272,7 +279,7 @@ final class CubeBoard: BoardScene {
         }
         let Result = Model.Shuffle()
         if Result.Redealt {
-            if RemovalEffect == .Smoke {
+            if RemovalEffect.RemovesInBursts {
                 // Out of the face each piece is on.
                 Smoke(PieceNodes.values.map { Node in
                     let Away = Rotation.act(Node.Position)
@@ -545,7 +552,7 @@ final class CubeBoard: BoardScene {
     /// - Parameter Leaving: The removed pieces, each with the way out of the board, in board space.
     private func SendFlying(_ Leaving: [(Node: PieceNode, Out: SIMD3<Float>)]) {
         let Turn = Rotation
-        if RemovalEffect == .Smoke {
+        if RemovalEffect.RemovesInBursts {
             Smoke(Leaving.map { ($0.Node, simd_normalize(Turn.act($0.Out))) })
         } else {
             for Item in Leaving {

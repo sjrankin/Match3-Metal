@@ -148,6 +148,19 @@ final class Renderer {
                                       indexBufferOffset: 0, instanceCount: Instances.count)
     }
 
+    /// Draws one surface made for this frame.
+    ///
+    /// - Parameters:
+    ///   - Surface: The surface to draw.
+    ///   - Encoder: The render pass being recorded.
+    private func DrawSurface(_ Surface: SurfaceMesh, _ Encoder: MTLRenderCommandEncoder) {
+        guard let Corners = Store(Surface.Vertices), let Order = Store(Surface.Indices), let Data = Store([Surface.Instance]) else { return }
+        Encoder.setVertexBuffer(Corners.Buffer, offset: Corners.Offset, index: 0)
+        Encoder.setVertexBuffer(Data.Buffer, offset: Data.Offset, index: 1)
+        Encoder.drawIndexedPrimitives(type: .triangle, indexCount: Surface.Indices.count, indexType: .uint32, indexBuffer: Order.Buffer,
+                                      indexBufferOffset: Order.Offset, instanceCount: 1)
+    }
+
     /// Draws a set of sprites.
     ///
     /// - Parameters:
@@ -226,6 +239,9 @@ final class Renderer {
         for (Key, Instance, WritesDepth, _) in List.Transparent where WritesDepth && Instance.Color.w > 0.5 {
             DrawMesh(Key, [Instance], Encoder)
         }
+        for Item in List.Surfaces where Item.CastsShadow && !Item.Fading {
+            DrawSurface(Item, Encoder)
+        }
         Encoder.endEncoding()
     }
 
@@ -282,6 +298,10 @@ final class Renderer {
             DrawMesh(Key, Instances, Encoder)
         }
 
+        for Item in List.Surfaces where !Item.Fading {
+            DrawSurface(Item, Encoder)
+        }
+
         Encoder.setRenderPipelineState(Pipelines.Floor)
         DrawMesh(.Floor, [MeshInstance(Model: .Identity, Color: .one)], Encoder)
 
@@ -299,6 +319,16 @@ final class Renderer {
                 // Edges are the inside-out mesh.
                 Encoder.setCullMode(Item.WritesDepth ? .back : (Item.Order == 0 ? .front : .none))
                 DrawMesh(Item.Key, [Item.Instance], Encoder)
+            }
+        }
+
+        // Fading surfaces (a puddle on its way out).
+        if List.Surfaces.contains(where: \.Fading) {
+            Encoder.setRenderPipelineState(Pipelines.Transparent)
+            Encoder.setDepthStencilState(Pipelines.DepthTest)
+            Encoder.setCullMode(.none)
+            for Item in List.Surfaces where Item.Fading {
+                DrawSurface(Item, Encoder)
             }
         }
 

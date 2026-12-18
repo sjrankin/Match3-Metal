@@ -91,6 +91,10 @@ final class CubeModel {
     /// Instead of the surface of a box, two flat boards one piece thick that cross: one across X through the middle of Z, one
     /// across Z through the middle of X, sharing the upright column where they meet. The rules are the cube's.
     let IsPlus: Bool
+    /// A plus with a third board lying level through its middle, crossing both of the others.
+    let HasLevelPlane: Bool
+    /// The Y index of the level board.
+    var MiddleY: Int { Height / 2 }
     /// The X index of the upright board across Z on a plus.
     var MiddleX: Int { Width / 2 }
     /// The Z index of the upright board across X on a plus.
@@ -117,8 +121,11 @@ final class CubeModel {
     ///   - ColorCount: How many color groups to use.
     ///   - Seed: The random seed, or 0 for a random one.
     ///   - IsPlus: Whether to make two crossing boards instead of a cube.
-    init(Width: Int, Height: Int, Depth: Int, ColorCount: Int, Seed: UInt64 = 0, IsPlus: Bool = false) {
+    ///   - HasLevelPlane: Whether a plus also has a level board through its middle.
+    init(Width: Int, Height: Int, Depth: Int, ColorCount: Int, Seed: UInt64 = 0, IsPlus: Bool = false,
+         HasLevelPlane: Bool = false) {
         self.IsPlus = IsPlus
+        self.HasLevelPlane = IsPlus && HasLevelPlane
         let Range = Self.DimensionRange
         self.Width = min(max(Width, Range.lowerBound), Range.upperBound)
         self.Height = min(max(Height, Range.lowerBound), Range.upperBound)
@@ -142,7 +149,7 @@ final class CubeModel {
     /// - Parameter Cell: The cell.
     func IsSurface(_ Cell: CubeCell) -> Bool {
         if Cell.x < 0 || Cell.x >= Width || Cell.y < 0 || Cell.y >= Height || Cell.z < 0 || Cell.z >= Depth { return false }
-        if IsPlus { return Cell.x == MiddleX || Cell.z == MiddleZ }
+        if IsPlus { return Cell.x == MiddleX || Cell.z == MiddleZ || (HasLevelPlane && Cell.y == MiddleY) }
         return Cell.x == 0 || Cell.x == Width - 1 || Cell.y == 0 || Cell.y == Height - 1 || Cell.z == 0 || Cell.z == Depth - 1
     }
 
@@ -173,8 +180,8 @@ final class CubeModel {
             switch Side {
             case .Front, .Back: return Cell.z == MiddleZ
             case .Left, .Right: return Cell.x == MiddleX
-            case .Top: return Cell.y == Height - 1
-            case .Bottom: return Cell.y == 0
+            case .Top: return Cell.y == (HasLevelPlane ? MiddleY : Height - 1)
+            case .Bottom: return Cell.y == (HasLevelPlane ? MiddleY : 0)
             }
         }
         return switch Side {
